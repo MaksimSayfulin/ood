@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <memory>
 #include <stdexcept>
 #include <vector>
 
@@ -14,10 +15,11 @@ namespace shapes {
 
     class DocumentSerializer {
     public:
-        static void Save(const std::vector<IShape>& shapes, std::ostream& output);
-        static void SaveToFile(const std::vector<IShape>& shapes, const std::filesystem::path& path);
+        static void Save(const std::vector<std::unique_ptr<IShape>>& shapes, std::ostream& output);
+        static void SaveToFile(const std::vector<std::unique_ptr<IShape>>& shapes,
+                               const std::filesystem::path& path);
 
-        static std::vector<IShape> Load(std::istream& input);
-        static std::vector<IShape> LoadFromFile(const std::filesystem::path& path);
+        static std::vector<std::unique_ptr<IShape>> Load(std::istream& input);
+        static std::vector<std::unique_ptr<IShape>> LoadFromFile(const std::filesystem::path& path);
     };
 }

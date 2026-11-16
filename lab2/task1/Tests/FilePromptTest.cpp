@@ -22,7 +22,7 @@ namespace {
         }
 
         void Add(const std::string& id, const std::string& type, const gfx::Rect& bounds) {
-            document.AddShape({id, gfx::Color("#4363D8"), shapes::ShapeFactory::CreateGeometry(type, bounds)});
+            document.AddShape(id, gfx::Color("#4363D8"), shapes::ShapeFactory::CreateGeometry(type, bounds));
         }
     };
 }
@@ -93,7 +93,7 @@ TEST_CASE("Диалог файла: набранный путь с кирилл�
     editor.controller.NewDocument();
     REQUIRE(editor.controller.HandleFilePrompt(editor::FilePromptMode::Open, path));
     REQUIRE(editor.document.GetShapesCount() == 1);
-    REQUIRE(editor.document.GetShapes().front().GetId() == "первая");
+    REQUIRE(editor.document.GetShapes().front()->GetId() == "первая");
 
     std::filesystem::remove(path);
 }
@@ -123,8 +123,8 @@ TEST_CASE("Файлы: режим диалога определяет, что п
 
         REQUIRE(editor.controller.HandleFilePrompt(editor::FilePromptMode::Open, path));
         REQUIRE(editor.document.GetShapesCount() == 1);
-        REQUIRE(editor.document.GetShapes().front().GetId() == "первая");
-        REQUIRE(editor.document.GetShapes().front().GetBounds() == (gfx::Rect{10, 20, 100, 50}));
+        REQUIRE(editor.document.GetShapes().front()->GetId() == "первая");
+        REQUIRE(editor.document.GetShapes().front()->GetBounds() == (gfx::Rect{10, 20, 100, 50}));
     }
 
     SECTION("Режим открытия не перезаписывает уже сохранённый файл") {
@@ -134,7 +134,7 @@ TEST_CASE("Файлы: режим диалога определяет, что п
         REQUIRE(editor.controller.HandleFilePrompt(editor::FilePromptMode::Open, path));
 
         REQUIRE(editor.document.GetShapesCount() == 1);
-        REQUIRE(editor.document.GetShapes().front().GetId() == "первая");
+        REQUIRE(editor.document.GetShapes().front()->GetId() == "первая");
     }
 
     SECTION("Пустой путь не приводит к сохранению и не роняет документ") {
@@ -150,7 +150,7 @@ TEST_CASE("Файлы: режим диалога определяет, что п
         REQUIRE_FALSE(editor.controller.HandleFilePrompt(editor::FilePromptMode::Open, missing));
         REQUIRE_FALSE(editor.controller.GetLastError().empty());
         REQUIRE(editor.document.GetShapesCount() == 1);
-        REQUIRE(editor.document.GetShapes().front().GetId() == "первая");
+        REQUIRE(editor.document.GetShapes().front()->GetId() == "первая");
     }
 
     std::filesystem::remove(path);

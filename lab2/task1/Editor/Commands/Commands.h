@@ -1,15 +1,32 @@
 #pragma once
 
+#include <cstddef>
 #include <memory>
+#include <optional>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "../../Graphics/Color/Color.h"
 #include "../../Graphics/Geometry/Rect.h"
 #include "../../Picture/model/Picture.h"
+#include "../../Shape/model/GroupShape/GroupShape.h"
 #include "ICommand.h"
 
 namespace editor {
+    struct ShapeState {
+        std::string id;
+        gfx::Rect localBounds;
+        double angle = 0.0;
+        bool group = false;
+
+        bool operator==(const ShapeState&) const = default;
+    };
+
+    [[nodiscard]] std::vector<ShapeState> CaptureShapeStates(
+        const shapes::Picture& document, const std::vector<std::string>& rootIds);
+    void ApplyShapeStates(shapes::Picture& document, const std::vector<ShapeState>& states);
+
     class AddShapeCommand : public ICommand {
     public:
         AddShapeCommand(shapes::Picture& document, std::string_view type, gfx::Rect bounds, gfx::Color color);
@@ -28,25 +45,75 @@ namespace editor {
         bool m_added = false;
     };
 
-    class DeleteShapeCommand : public ICommand {
+    class DeleteShapesCommand : public ICommand {
     public:
-        explicit DeleteShapeCommand(shapes::Picture& document, std::vector<std::string> ids);
+        DeleteShapesCommand(shapes::Picture& document, std::vector<std::string> ids);
 
         void Execute() override;
         void Unexecute() override;
 
     private:
-        struct Snapshot {
-            std::string id;
-            gfx::Color color;
-            std::string type;
-            gfx::Rect bounds;
+        struct RemovedNode {
+            std::optional<std::string> parentGroupId;
             std::size_t index = 0;
+            std::unique_ptr<shapes::IShape> shape;
         };
+
+        struct CollapsedGroup {
+            std::optional<std::string> parentGroupId;
+            std::size_t index = 0;
+            std::unique_ptr<shapes::GroupShape> group;
+            std::optional<std::string> childId;
+        };
+
+        bool DeleteFromTopLevel(const std::unordered_set<std::string>& ids);
+        bool DeleteFromGroup(shapes::GroupShape& group, const std::unordered_set<std::string>& ids);
+        void InsertIntoParent(const std::optional<std::string>& parentGroupId, std::size_t index,
+                              std::unique_ptr<shapes::IShape> shape);
+        [[nodiscard]] std::unique_ptr<shapes::IShape> TakeFromParent(
+            const std::optional<std::string>& parentGroupId, const std::string& id) const;
 
         shapes::Picture& m_document;
         std::vector<std::string> m_ids;
-        std::vector<Snapshot> m_snapshots;
+        std::vector<RemovedNode> m_removed;
+        std::vector<CollapsedGroup> m_collapsed;
+        bool m_executed = false;
+    };
+
+    class GroupShapesCommand : public ICommand {
+    public:
+        GroupShapesCommand(shapes::Picture& document, std::vector<std::string> ids);
+
+        void Execute() override;
+        void Unexecute() override;
+
+        [[nodiscard]] const std::string& GetGroupId() const;
+
+    private:
+        shapes::Picture& m_document;
+        std::vector<std::string> m_memberIds;
+        std::vector<std::size_t> m_memberIndices;
+        std::string m_groupId;
+        std::unique_ptr<shapes::GroupShape> m_emptyGroup;
+        bool m_executed = false;
+    };
+
+    class UngroupShapeCommand : public ICommand {
+    public:
+        UngroupShapeCommand(shapes::Picture& document, std::string groupId);
+
+        void Execute() override;
+        void Unexecute() override;
+
+        [[nodiscard]] const std::vector<std::string>& GetChildIds() const;
+
+    private:
+        shapes::Picture& m_document;
+        std::string m_groupId;
+        std::size_t m_groupIndex = 0;
+        std::vector<std::string> m_childIds;
+        std::unique_ptr<shapes::GroupShape> m_emptyGroup;
+        bool m_executed = false;
     };
 
     class MoveShapesCommand : public ICommand {
@@ -77,6 +144,21 @@ namespace editor {
         std::vector<std::string> m_ids;
         std::vector<gfx::Rect> m_startBounds;
         std::vector<gfx::Rect> m_bounds;
+    };
+
+    class RotateShapesCommand : public ICommand {
+    public:
+        RotateShapesCommand(shapes::Picture& document,
+                            std::vector<ShapeState> before,
+                            std::vector<ShapeState> after);
+
+        void Execute() override;
+        void Unexecute() override;
+
+    private:
+        shapes::Picture& m_document;
+        std::vector<ShapeState> m_before;
+        std::vector<ShapeState> m_after;
     };
 
     class ChangeColorCommand : public ICommand {

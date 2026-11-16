@@ -6,6 +6,12 @@ void gfx::ICanvas::SetColor(Color color) {
     m_color = std::move(color);
 }
 
+void gfx::ICanvas::PushRotation(double, const Point&) {
+}
+
+void gfx::ICanvas::PopRotation() {
+}
+
 void gfx::ICanvas::MoveTo(const double x, const double y) {
     m_x = x;
     m_y = y;

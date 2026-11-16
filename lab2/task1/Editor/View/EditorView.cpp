@@ -40,6 +40,10 @@ namespace {
         return {rect.x + canvasBounds.x, rect.y + canvasBounds.y, rect.width, rect.height};
     }
 
+    gfx::Point Offset(const gfx::Point& point, const gfx::Rect& canvasBounds) {
+        return {point.x + canvasBounds.x, point.y + canvasBounds.y};
+    }
+
     std::string_view ToolName(editor::Tool tool) {
         switch (tool) {
         case editor::Tool::Rectangle: return "Прямоугольник";
@@ -158,6 +162,30 @@ void editor::EditorView::DrawSelectionFrame(sf::RenderTarget& target, const gfx:
                      handleColor, 1.5f, handleBorder);
         }
     }
+
+    const auto selection = controller.GetSelectionBounds();
+    if (!selection) {
+        return;
+    }
+
+    const auto topCenter = gfx::Point{selection->Center().x, selection->y};
+    const auto handle = SelectionFrame::GetRotationHandleCenter(*selection);
+    const auto from = Offset(topCenter, canvasBounds);
+    const auto to = Offset(handle, canvasBounds);
+
+    sf::VertexArray stem(sf::PrimitiveType::Lines);
+    stem.append({{static_cast<float>(from.x), static_cast<float>(from.y)}, frameColor});
+    stem.append({{static_cast<float>(to.x), static_cast<float>(to.y)}, frameColor});
+    target.draw(stem);
+
+    const auto radius = static_cast<float>(SelectionFrame::rotationHandleRadius);
+    sf::CircleShape circle(radius);
+    circle.setOrigin({radius, radius});
+    circle.setPosition({static_cast<float>(to.x), static_cast<float>(to.y)});
+    circle.setFillColor(controller.IsRotationHovered() ? buttonActive : handleColor);
+    circle.setOutlineThickness(1.5f);
+    circle.setOutlineColor(handleBorder);
+    target.draw(circle);
 }
 
 void editor::EditorView::DrawGuides(sf::RenderTarget& target, const gfx::Rect& canvasBounds,
@@ -216,7 +244,7 @@ void editor::EditorView::DrawShapeList(sf::RenderTarget& target, const gfx::Size
             continue;
         }
 
-        const auto& shape = shapes[count - 1 - row];
+        const auto& shape = *shapes[count - 1 - row];
         const bool isSelected = std::find(selected.begin(), selected.end(), shape.GetId()) != selected.end();
 
         if (isSelected) {
@@ -227,7 +255,7 @@ void editor::EditorView::DrawShapeList(sf::RenderTarget& target, const gfx::Size
                                     bounds.y + (layout::shapeListRowHeight - layout::shapeListIconSize) / 2,
                                     layout::shapeListIconSize,
                                     layout::shapeListIconSize};
-        DrawShapeIcon(target, icon, shape.GetGeometry()->GetShapeName(), shape.GetColor());
+        DrawShapeIcon(target, icon, shape.GetShapeName(), shape.GetColor());
 
         if (m_font != nullptr) {
             DrawLabel(target, shape.GetId(), 13,
@@ -273,6 +301,19 @@ void editor::EditorView::DrawShapeIcon(sf::RenderTarget& target, const gfx::Rect
         triangle.setPosition(position);
         triangle.setFillColor(fill);
         target.draw(triangle);
+        return;
+    }
+
+    if (type == "group") {
+        sf::RectangleShape tab({size.x * 0.45f, size.y * 0.28f});
+        tab.setPosition(position);
+        tab.setFillColor(fill);
+        target.draw(tab);
+
+        sf::RectangleShape body({size.x, size.y * 0.68f});
+        body.setPosition(position + sf::Vector2f{0.f, size.y * 0.32f});
+        body.setFillColor(fill);
+        target.draw(body);
         return;
     }
 

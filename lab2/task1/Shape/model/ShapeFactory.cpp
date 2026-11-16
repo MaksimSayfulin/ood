@@ -4,6 +4,7 @@
 #include <random>
 #include <stdexcept>
 
+#include "Shape/Shape.h"
 #include "ShapeGeometry/ShapeGeometries/Ellipse/Ellipse.h"
 #include "ShapeGeometry/ShapeGeometries/Line/Line.h"
 #include "ShapeGeometry/ShapeGeometries/Rectangle/Rectangle.h"
@@ -27,8 +28,10 @@ std::unique_ptr<shapes::IShapeGeometry> shapes::ShapeFactory::CreateGeometry(
     throw std::invalid_argument(std::format("Unknown shape type '{}'", type));
 }
 
-shapes::IShape shapes::ShapeFactory::CreateShape(const std::string_view type, const gfx::Rect& bounds, const gfx::Color& color) {
-    return {GenerateShapeId(), color, CreateGeometry(type, bounds)};
+std::unique_ptr<shapes::IShape> shapes::ShapeFactory::CreateShape(const std::string_view type,
+                                                                  const gfx::Rect& bounds,
+                                                                  const gfx::Color& color) {
+    return std::make_unique<Shape>(GenerateShapeId(), color, CreateGeometry(type, bounds));
 }
 
 bool shapes::ShapeFactory::IsSupported(const std::string_view type) {

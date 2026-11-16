@@ -14,9 +14,9 @@ namespace shapes {
         [[nodiscard]] static std::unique_ptr<IShapeGeometry> CreateGeometry(std::string_view type,
                                                                             const gfx::Rect& bounds);
 
-        [[nodiscard]] static IShape CreateShape(std::string_view type,
-                                                const gfx::Rect& bounds,
-                                                const gfx::Color& color);
+        [[nodiscard]] static std::unique_ptr<IShape> CreateShape(std::string_view type,
+                                                                 const gfx::Rect& bounds,
+                                                                 const gfx::Color& color);
 
         [[nodiscard]] static bool IsSupported(std::string_view type);
 

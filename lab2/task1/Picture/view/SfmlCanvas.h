@@ -1,6 +1,7 @@
 #pragma once
 
 #include <optional>
+#include <vector>
 #include <SFML/Graphics.hpp>
 
 #include "../../Graphics/Canvas/ICanvas/ICanvas.h"
@@ -16,6 +17,8 @@ namespace gfx {
         void FillEllipse(double cx, double cy, double rx, double ry) override;
         void DrawEllipse(double cx, double cy, double rx, double ry) override;
         void DrawText(double left, double top, double fontSize, std::string text) override;
+        void PushRotation(double angleDegrees, const Point& center) override;
+        void PopRotation() override;
 
         void SetOverrideColor(std::optional<sf::Color> color);
 
@@ -29,5 +32,6 @@ namespace gfx {
         const sf::Font* m_font;
         std::optional<sf::Color> m_overrideColor;
         sf::RenderStates m_states;
+        std::vector<sf::Transform> m_transformStack;
     };
 }

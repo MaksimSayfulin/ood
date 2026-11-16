@@ -2,12 +2,32 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <utility>
 
 #include "../../Picture/model/DocumentSerializer.h"
 #include "../../Shape/model/ShapeFactory.h"
 #include "../View/EditorLayout.h"
 #include "../Geometry/SelectionFrame.h"
+
+namespace {
+    constexpr double ANGLE_EPSILON = 1e-9;
+
+    double PointerAngle(const gfx::Point& point, const gfx::Point& pivot) {
+        return std::atan2(point.y - pivot.y, point.x - pivot.x);
+    }
+
+    double NormalizeAngleDelta(double angle) {
+        constexpr double twoPi = 2.0 * std::numbers::pi;
+        while (angle > std::numbers::pi) {
+            angle -= twoPi;
+        }
+        while (angle < -std::numbers::pi) {
+            angle += twoPi;
+        }
+        return angle;
+    }
+}
 
 editor::EditorController::EditorController(shapes::Picture& document) : m_document(document) {
 }
@@ -30,6 +50,12 @@ void editor::EditorController::OnCommand(const UiCommand command) {
         break;
     case UiCommand::DeleteShape:
         DeleteSelected();
+        break;
+    case UiCommand::Group:
+        GroupSelected();
+        break;
+    case UiCommand::Ungroup:
+        UngroupSelected();
         break;
     case UiCommand::NewDocument:
         NewDocument();
@@ -74,6 +100,15 @@ void editor::EditorController::OnPointerPressed(const gfx::Point& point, const b
         return;
     }
 
+    if (const auto selection = GetSelectionBounds();
+        selection && SelectionFrame::HitTestRotationHandle(*selection, point)) {
+        m_rotate = MakeRotateGesture(point);
+        if (m_rotate->startStates.empty()) {
+            m_rotate.reset();
+        }
+        return;
+    }
+
     if (const auto hit = HitTestSelectedHandle(point); hit.has_value()) {
         m_resize = MakeResizeGesture(*hit, point);
         return;
@@ -84,31 +119,65 @@ void editor::EditorController::OnPointerPressed(const gfx::Point& point, const b
         return;
     }
 
-    if (const shapes::IShape* shape = m_document.FindShapeAt(point.x, point.y); shape != nullptr) {
-        const auto id = shape->GetId();
+    shapes::IShape* shape = m_document.FindShapeAt(point.x, point.y);
+    if (shape == nullptr) {
+        if (!toggle) {
+            ClearSelection();
+        }
+        CancelGesture();
+        return;
+    }
 
-        if (toggle) {
-            ToggleSelection(id);
-            if (!IsSelected(id)) {
-                CancelGesture();
-                return;
-            }
-        } else if (!IsSelected(id)) {
-            SelectOnly(id);
+    const std::string topLevelId = shape->GetId();
+    const shapes::IShape* deepest = m_document.FindDeepestShapeAt(point.x, point.y);
+    const std::string deepestId = deepest != nullptr ? deepest->GetId() : topLevelId;
+    const bool topLevelSelected = IsSelected(topLevelId);
+    const bool selectionInTopLevel = HasSelectionWithin(topLevelId);
+
+    if (toggle) {
+        const std::string targetId = selectionInTopLevel ? deepestId : topLevelId;
+
+        if (targetId == topLevelId && selectionInTopLevel && topLevelSelected) {
+            ToggleSelection(topLevelId);
+        } else {
+            RemoveFromSelection(topLevelId);
+            ToggleSelection(targetId);
+        }
+
+        if (!IsSelected(targetId)) {
+            CancelGesture();
+            return;
         }
 
         m_move = MakeMoveGesture(point);
-        if (!toggle) {
-            m_move->pressedShapeId = id;
+        return;
+    }
+
+    if (!selectionInTopLevel) {
+        SelectOnly(topLevelId);
+        m_move = MakeMoveGesture(point);
+        m_move->pressedShapeId = topLevelId;
+        return;
+    }
+
+    if (topLevelSelected) {
+        m_move = MakeMoveGesture(point);
+        m_move->pressedShapeId = topLevelId;
+        if (deepestId != topLevelId) {
+            m_move->pendingChildId = deepestId;
         }
         return;
     }
 
-    if (!toggle) {
-        ClearSelection();
+    if (IsSelected(deepestId)) {
+        m_move = MakeMoveGesture(point);
+        m_move->pressedShapeId = deepestId;
+        return;
     }
 
-    CancelGesture();
+    SelectOnly(deepestId);
+    m_move = MakeMoveGesture(point);
+    m_move->pressedShapeId = deepestId;
 }
 
 void editor::EditorController::OnPointerMoved(const gfx::Point& point, const bool disableSnap) {
@@ -116,9 +185,19 @@ void editor::EditorController::OnPointerMoved(const gfx::Point& point, const boo
     const bool nearCanvas = point.x >= -overhang && point.y >= -overhang
         && point.x <= m_canvasSize.width + overhang && point.y <= m_canvasSize.height + overhang;
 
-    const bool interactive = !m_selectedIds.empty() && !m_resize && !m_move && nearCanvas;
-    const auto hit = interactive ? HitTestSelectedHandle(point) : std::nullopt;
+    const bool interactive = !m_selectedIds.empty() && !m_resize && !m_move && !m_rotate && nearCanvas;
+    const auto selection = interactive ? GetSelectionBounds() : std::nullopt;
+    m_rotationHovered = selection && SelectionFrame::HitTestRotationHandle(*selection, point);
+
+    const auto hit = interactive && !m_rotationHovered
+        ? HitTestSelectedHandle(point)
+        : std::nullopt;
     m_hoveredHandle = hit.has_value() ? hit->handle : ResizeHandle::None;
+
+    if (m_rotate) {
+        ApplyRotation(point);
+        return;
+    }
 
     if (m_resize) {
         ApplyResize(point, disableSnap);
@@ -140,12 +219,17 @@ void editor::EditorController::OnPointerReleased(const gfx::Point&) {
         CommitCreatedShape();
     }
 
-    if (m_move && !m_move->moved && m_move->pressedShapeId.has_value() && m_selectedIds.size() > 1) {
-        SelectOnly(*m_move->pressedShapeId);
+    if (m_move && !m_move->moved) {
+        if (m_move->pendingChildId.has_value()) {
+            SelectOnly(*m_move->pendingChildId);
+        } else if (m_move->pressedShapeId.has_value() && m_selectedIds.size() > 1) {
+            SelectOnly(*m_move->pressedShapeId);
+        }
     }
 
     CommitMove();
     CommitResize();
+    CommitRotation();
 
     CancelGesture();
 }
@@ -257,6 +341,10 @@ editor::ResizeHandle editor::EditorController::GetHoveredHandle() const {
     return m_hoveredHandle;
 }
 
+bool editor::EditorController::IsRotationHovered() const {
+    return m_rotationHovered;
+}
+
 double editor::EditorController::GetListScroll() const {
     return m_listScroll;
 }
@@ -320,17 +408,13 @@ void editor::EditorController::PruneInvalidSelection() {
     kept.reserve(m_selectedIds.size());
 
     for (const auto& id : m_selectedIds) {
-        const auto& shapes = m_document.GetShapes();
-        const bool exists = std::ranges::any_of(shapes, [id](const shapes::IShape& shape) {
-            return shape.GetId() == id;
-        });
-
-        if (exists) {
+        if (m_document.ContainsShape(id)) {
             kept.push_back(id);
         }
     }
 
     m_selectedIds = std::move(kept);
+    m_foreignBoundsDirty = true;
 }
 
 void editor::EditorController::NewDocument() {
@@ -350,9 +434,9 @@ bool editor::EditorController::LoadDocument(const std::filesystem::path& path) {
     }
 
     try {
-        const auto shapes = shapes::DocumentSerializer::LoadFromFile(path);
+        auto shapes = shapes::DocumentSerializer::LoadFromFile(path);
 
-        m_document.ReplaceWith(shapes);
+        m_document.ReplaceWith(std::move(shapes));
         m_filePath = path;
         m_lastError.clear();
         m_history.Clear();
@@ -421,6 +505,23 @@ void editor::EditorController::ToggleSelection(const std::string& id) {
     m_foreignBoundsDirty = true;
 }
 
+void editor::EditorController::RemoveFromSelection(const std::string& id) {
+    const auto it = std::find(m_selectedIds.begin(), m_selectedIds.end(), id);
+    if (it == m_selectedIds.end()) {
+        return;
+    }
+
+    m_selectedIds.erase(it);
+    m_foreignBoundsDirty = true;
+}
+
+bool editor::EditorController::HasSelectionWithin(const std::string& topLevelId) const {
+    return std::ranges::any_of(m_selectedIds, [this, &topLevelId](const std::string& id) {
+        const auto* owner = m_document.FindTopLevelOwner(id);
+        return owner != nullptr && owner->GetId() == topLevelId;
+    });
+}
+
 void editor::EditorController::ClearSelection() {
     m_selectedIds.clear();
     m_foreignBoundsDirty = true;
@@ -433,23 +534,89 @@ void editor::EditorController::DeleteSelected() {
     }
 
     const auto ids = m_selectedIds;
-    m_selectedIds.clear();
-    m_foreignBoundsDirty = true;
     CancelGesture();
 
-    auto command = std::make_unique<DeleteShapeCommand>(m_document, ids);
+    auto command = std::make_unique<DeleteShapesCommand>(m_document, ids);
     try {
         command->Execute();
         m_history.Execute(std::move(command));
     } catch (const std::exception& error) {
         m_lastError = error.what();
     }
+
+    m_selectedIds.clear();
+    m_foreignBoundsDirty = true;
+}
+
+void editor::EditorController::GroupSelected() {
+    std::vector<std::string> topLevelIds;
+    topLevelIds.reserve(m_selectedIds.size());
+
+    for (const auto& id : m_selectedIds) {
+        if (m_document.GetShapeIndex(id) < m_document.GetShapesCount()) {
+            topLevelIds.push_back(id);
+        }
+    }
+
+    if (topLevelIds.size() < 2) {
+        return;
+    }
+
+    CancelGesture();
+
+    auto command = std::make_unique<GroupShapesCommand>(m_document, std::move(topLevelIds));
+    auto groupId = command->GetGroupId();
+
+    try {
+        command->Execute();
+        m_history.Execute(std::move(command));
+    } catch (const std::exception& error) {
+        m_lastError = error.what();
+        return;
+    }
+
+    SelectOnly(groupId);
+}
+
+void editor::EditorController::UngroupSelected() {
+    if (m_selectedIds.size() != 1) {
+        return;
+    }
+
+    const auto id = m_selectedIds.front();
+    const auto* shape = m_document.FindShapeById(id);
+    if (shape == nullptr || shape->AsGroup() == nullptr) {
+        return;
+    }
+
+    CancelGesture();
+
+    auto command = std::make_unique<UngroupShapeCommand>(m_document, id);
+    std::vector<std::string> childIds;
+
+    try {
+        command->Execute();
+        childIds = command->GetChildIds();
+        m_history.Execute(std::move(command));
+    } catch (const std::exception& error) {
+        m_lastError = error.what();
+        return;
+    }
+
+    m_selectedIds = std::move(childIds);
+    m_foreignBoundsDirty = true;
 }
 
 void editor::EditorController::CancelGesture() {
+    if (m_rotate) {
+        ApplyShapeStates(m_document, m_rotate->startStates);
+        m_rotate.reset();
+    }
+
     m_move.reset();
     m_resize.reset();
     m_create.reset();
+    m_rotationHovered = false;
     m_activeGuides.clear();
 }
 
@@ -462,10 +629,10 @@ const std::vector<gfx::Rect>& editor::EditorController::ForeignBounds() {
     m_foreignBoundsCache.reserve(m_document.GetShapesCount());
 
     for (const auto& shape : m_document.GetShapes()) {
-        if (IsSelected(shape.GetId())) {
+        if (IsSelected(shape->GetId())) {
             continue;
         }
-        m_foreignBoundsCache.push_back(shape.GetBounds());
+        m_foreignBoundsCache.push_back(shape->GetBounds());
     }
 
     m_foreignBoundsDirty = false;
@@ -527,8 +694,8 @@ editor::EditorController::HitTestSelectedHandle(const gfx::Point& point) const {
             continue;
         }
 
-        const auto center = SelectionFrame::GetHandleCenter(bounds, handle);
-        const double distance = std::hypot(point.x - center.x, point.y - center.y);
+        const auto [x, y] = SelectionFrame::GetHandleCenter(bounds, handle);
+        const double distance = std::hypot(point.x - x, point.y - y);
         if (!hit.has_value() || distance < bestDistance) {
             hit = HandleHit{id, handle};
             bestDistance = distance;
@@ -567,6 +734,32 @@ editor::EditorController::ResizeGesture editor::EditorController::MakeResizeGest
         gesture.otherBounds.push_back(m_document.GetShapeBounds(id));
     }
 
+    return gesture;
+}
+
+editor::EditorController::RotateGesture editor::EditorController::MakeRotateGesture(const gfx::Point& point) const {
+    RotateGesture gesture;
+
+    const auto selection = GetSelectionBounds();
+    if (!selection) {
+        return gesture;
+    }
+
+    gesture.pivot = selection->Center();
+    gesture.lastPointerAngle = PointerAngle(point, gesture.pivot);
+
+    for (const auto& id : m_selectedIds) {
+        const auto* owner = m_document.FindTopLevelOwner(id);
+        const bool ancestorSelected = owner != nullptr && owner->GetId() != id
+            && IsSelected(owner->GetId());
+
+        if (!ancestorSelected
+            && std::ranges::find(gesture.rootIds, id) == gesture.rootIds.end()) {
+            gesture.rootIds.push_back(id);
+        }
+    }
+
+    gesture.startStates = CaptureShapeStates(m_document, gesture.rootIds);
     return gesture;
 }
 
@@ -668,6 +861,26 @@ void editor::EditorController::ApplyResize(const gfx::Point& point, const bool d
                                other.height * scaleY};
 
         m_document.SetShapeBounds(m_resize->otherIds[i], ConstrainToCanvas(scaled));
+    }
+}
+
+void editor::EditorController::ApplyRotation(const gfx::Point& point) {
+    if (!m_rotate) {
+        return;
+    }
+
+    const double currentAngle = PointerAngle(point, m_rotate->pivot);
+    m_rotate->totalAngle += NormalizeAngleDelta(currentAngle - m_rotate->lastPointerAngle);
+    m_rotate->lastPointerAngle = currentAngle;
+
+    ApplyShapeStates(m_document, m_rotate->startStates);
+
+    const double degrees = m_rotate->totalAngle * 180.0 / std::numbers::pi;
+
+    for (const auto& id : m_rotate->rootIds) {
+        if (auto* shape = m_document.FindShapeById(id); shape != nullptr) {
+            shape->RotateAround(m_rotate->pivot, degrees);
+        }
     }
 }
 
@@ -787,6 +1000,29 @@ void editor::EditorController::CommitResize() {
     }
 }
 
+void editor::EditorController::CommitRotation() {
+    if (!m_rotate) {
+        return;
+    }
+
+    const auto gesture = *m_rotate;
+    m_rotate.reset();
+
+    if (std::abs(gesture.totalAngle) <= ANGLE_EPSILON) {
+        return;
+    }
+
+    auto after = CaptureShapeStates(m_document, gesture.rootIds);
+    if (after == gesture.startStates) {
+        return;
+    }
+
+    try {
+        m_history.Execute(std::make_unique<RotateShapesCommand>(m_document, gesture.startStates, std::move(after)));
+    } catch (const std::exception& error) {
+        m_lastError = error.what();
+    }
+}
 
 gfx::Rect editor::EditorController::GroupBounds(const std::vector<gfx::Rect>& bounds) {
     if (bounds.empty()) {
@@ -828,7 +1064,7 @@ std::optional<std::string> editor::EditorController::ShapeIdAtRow(const std::siz
         return std::nullopt;
     }
 
-    return m_document.GetShapes()[count - 1 - row].GetId();
+    return m_document.GetShapes()[count - 1 - row]->GetId();
 }
 
 double editor::EditorController::GetListMaxScroll() const {

@@ -1,42 +1,98 @@
 #include "Picture.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <stdexcept>
 #include <utility>
+
+#include "../../Shape/model/GroupShape/GroupShape.h"
+#include "../../Shape/model/Shape/Shape.h"
+
+namespace {
+    shapes::IShape* FindDeepestShape(shapes::IShape& shape, const double x, const double y) {
+        if (!shape.Contains(x, y)) {
+            return nullptr;
+        }
+
+        if (auto* group = shape.AsGroup(); group != nullptr) {
+            for (auto it = group->GetChildren().rbegin(); it != group->GetChildren().rend(); ++it) {
+                if (auto* hit = FindDeepestShape(**it, x, y); hit != nullptr) {
+                    return hit;
+                }
+            }
+        }
+
+        return &shape;
+    }
+}
 
 shapes::Picture::Picture(gfx::ICanvas& canvas) : m_canvas(canvas) {
 }
 
 shapes::Picture::Picture(const Picture& other)
     : m_canvas(other.m_canvas)
-      , m_shapes(other.m_shapes)
 {
-    m_shapeSubscriptions.reserve(m_shapes.size());
-    for (auto& shape : m_shapes) {
-        m_shapeSubscriptions.push_back(SubscribeToShapeEvents(shape));
+    for (const auto& shape : other.m_shapes) {
+        auto clone = shape->Clone();
+        IShape& inserted = *clone;
+        m_shapes.push_back(std::move(clone));
+        m_shapeSubscriptions.emplace(inserted.GetId(), SubscribeToShapeEvents(inserted));
     }
 }
 
-void shapes::Picture::AddShape(const std::string& id, const gfx::Color& color, std::unique_ptr<IShapeGeometry> geometry) {
-    if (FindShape(id) != nullptr) {
-        throw std::invalid_argument("Shape already exists");
-    }
-    m_shapes.emplace_back(id, color, std::move(geometry));
-    m_shapeSubscriptions.push_back(SubscribeToShapeEvents(m_shapes.back()));
-    m_shapeAddedEvent(m_shapes.back());
+void shapes::Picture::AddShape(const std::string& id, const gfx::Color& color,
+                               std::unique_ptr<IShapeGeometry> geometry) {
+    AddShape(std::make_unique<Shape>(id, color, std::move(geometry)));
 }
 
 void shapes::Picture::AddShape(const IShape& shape) {
-    if (FindShape(shape.GetId()) != nullptr) {
+    AddShape(shape.Clone());
+}
+
+void shapes::Picture::AddShape(std::unique_ptr<IShape> shape) {
+    if (!shape) {
+        throw std::invalid_argument("Shape is null");
+    }
+    if (ContainsShape(shape->GetId())) {
         throw std::invalid_argument("Shape already exists");
     }
-    m_shapes.push_back(shape);
-    m_shapeSubscriptions.push_back(SubscribeToShapeEvents(m_shapes.back()));
-    m_shapeAddedEvent(m_shapes.back());
+
+    IShape& inserted = *shape;
+    m_shapes.push_back(std::move(shape));
+    m_shapeSubscriptions.emplace(inserted.GetId(), SubscribeToShapeEvents(inserted));
+    m_shapeAddedEvent(inserted);
+}
+
+void shapes::Picture::InsertShape(const std::size_t index, std::unique_ptr<IShape> shape) {
+    if (!shape) {
+        throw std::invalid_argument("Shape is null");
+    }
+    if (ContainsShape(shape->GetId())) {
+        throw std::invalid_argument("Shape already exists");
+    }
+
+    IShape& inserted = *shape;
+    const auto position = std::min(index, m_shapes.size());
+    m_shapes.insert(m_shapes.begin() + static_cast<std::ptrdiff_t>(position), std::move(shape));
+    m_shapeSubscriptions.emplace(inserted.GetId(), SubscribeToShapeEvents(inserted));
+    m_shapeAddedEvent(inserted);
+}
+
+std::unique_ptr<shapes::IShape> shapes::Picture::TakeShape(const std::string& id) {
+    const auto index = FindShapeIndex(id);
+    if (index == m_shapes.size()) {
+        return nullptr;
+    }
+
+    auto shape = std::move(m_shapes[index]);
+    m_shapeRemovedEvent(*shape);
+    UnsubscribeFromShape(id);
+    m_shapes.erase(m_shapes.begin() + static_cast<std::ptrdiff_t>(index));
+    return shape;
 }
 
 void shapes::Picture::MoveShape(const std::string& id, const double dx, const double dy) {
-    const auto shape = FindShape(id);
+    const auto shape = FindShapeById(id);
     if (!shape) {
         throw std::invalid_argument("No such shape");
     }
@@ -46,25 +102,18 @@ void shapes::Picture::MoveShape(const std::string& id, const double dx, const do
 
 void shapes::Picture::MovePicture(const double dx, const double dy) {
     for (auto& shape : m_shapes) {
-        shape.Move(dx, dy);
+        shape->Move(dx, dy);
     }
 }
 
 void shapes::Picture::DeleteShape(const std::string& id) {
-    const auto index = FindShapeIndex(id);
-    if (index == m_shapes.size()) {
+    if (!TakeShape(id)) {
         throw std::invalid_argument("No such shape");
     }
-
-    m_shapeRemovedEvent(m_shapes[index]);
-
-    const auto position = static_cast<std::ptrdiff_t>(index);
-    m_shapeSubscriptions.erase(m_shapeSubscriptions.begin() + position);
-    m_shapes.erase(m_shapes.begin() + position);
 }
 
 void shapes::Picture::SetShapeBounds(const std::string& id, const gfx::Rect& bounds) {
-    const auto shape = FindShape(id);
+    const auto shape = FindShapeById(id);
     if (!shape) {
         throw std::invalid_argument("No such shape");
     }
@@ -74,15 +123,15 @@ void shapes::Picture::SetShapeBounds(const std::string& id, const gfx::Rect& bou
 
 void shapes::Picture::Clear() {
     while (!m_shapes.empty()) {
-        DeleteShape(m_shapes.back().GetId());
+        (void)TakeShape(m_shapes.back()->GetId());
     }
 }
 
-void shapes::Picture::ReplaceWith(const std::vector<IShape>& shapes) {
+void shapes::Picture::ReplaceWith(std::vector<std::unique_ptr<IShape>> shapes) {
     Clear();
 
-    for (const auto& shape : shapes) {
-        AddShape(shape);
+    for (auto& shape : shapes) {
+        AddShape(std::move(shape));
     }
 }
 
@@ -97,20 +146,15 @@ void shapes::Picture::MoveShapeToIndex(const std::string& id, const size_t index
         return;
     }
 
-    IShape shape = std::move(m_shapes[current]);
+    auto shape = std::move(m_shapes[current]);
     m_shapes.erase(m_shapes.begin() + static_cast<std::ptrdiff_t>(current));
     m_shapes.insert(m_shapes.begin() + static_cast<std::ptrdiff_t>(target), std::move(shape));
-
-    m_shapeSubscriptions.erase(m_shapeSubscriptions.begin() + static_cast<std::ptrdiff_t>(current));
-    m_shapeSubscriptions.insert(m_shapeSubscriptions.begin() + static_cast<std::ptrdiff_t>(target),
-                                ShapeSubscriptions{});
-    m_shapeSubscriptions[target] = SubscribeToShapeEvents(m_shapes[target]);
 
     m_orderChangedEvent();
 }
 
 void shapes::Picture::ChangeColor(const std::string &id, const gfx::Color &color) {
-    const auto shape = FindShape(id);
+    const auto shape = FindShapeById(id);
     if (!shape) {
         throw std::invalid_argument("No such shape");
     }
@@ -119,7 +163,7 @@ void shapes::Picture::ChangeColor(const std::string &id, const gfx::Color &color
 }
 
 void shapes::Picture::ChangeShape(const std::string &id, std::unique_ptr<IShapeGeometry> geometry) {
-    const auto shape = FindShape(id);
+    const auto shape = FindShapeById(id);
     if (!shape) {
         throw std::invalid_argument("No such shape");
     }
@@ -129,7 +173,7 @@ void shapes::Picture::ChangeShape(const std::string &id, std::unique_ptr<IShapeG
 
 void shapes::Picture::DrawPicture(gfx::ICanvas& canvas) const {
     for (const auto& shape : m_shapes) {
-        shape.Draw(canvas);
+        shape->Draw(canvas);
     }
 }
 
@@ -138,18 +182,90 @@ size_t shapes::Picture::GetShapesCount() const {
 }
 
 shapes::IShape& shapes::Picture::GetShape(const std::string& id) {
-    const auto shape = FindShape(id);
+    const auto shape = FindShapeById(id);
     if (!shape) {
         throw std::invalid_argument("No such shape");
     }
     return *shape;
 }
 
+const shapes::IShape& shapes::Picture::GetShape(const std::string& id) const {
+    const auto shape = FindShapeById(id);
+    if (!shape) {
+        throw std::invalid_argument("No such shape");
+    }
+    return *shape;
+}
+
+shapes::IShape* shapes::Picture::FindShapeById(const std::string& id) {
+    for (const auto& shape : m_shapes) {
+        if (shape->GetId() == id) {
+            return shape.get();
+        }
+        if (auto* group = shape->AsGroup(); group != nullptr) {
+            if (auto* found = group->FindChild(id); found != nullptr) {
+                return found;
+            }
+        }
+    }
+    return nullptr;
+}
+
+const shapes::IShape* shapes::Picture::FindShapeById(const std::string& id) const {
+    for (const auto& shape : m_shapes) {
+        if (shape->GetId() == id) {
+            return shape.get();
+        }
+        if (const auto* group = shape->AsGroup(); group != nullptr) {
+            if (const auto* found = group->FindChild(id); found != nullptr) {
+                return found;
+            }
+        }
+    }
+    return nullptr;
+}
+
+bool shapes::Picture::ContainsShape(const std::string& id) const {
+    return FindShapeById(id) != nullptr;
+}
+
 shapes::IShape *shapes::Picture::FindShapeAt(const double x, const double y) {
     for (auto it = m_shapes.rbegin(); it != m_shapes.rend(); ++it) {
-        const auto* geometry = it->GetGeometry();
-        if (geometry && geometry->Contains(x, y)) {
-            return &*it;
+        if ((*it)->Contains(x, y)) {
+            return it->get();
+        }
+    }
+    return nullptr;
+}
+
+shapes::IShape* shapes::Picture::FindDeepestShapeAt(const double x, const double y) {
+    for (auto it = m_shapes.rbegin(); it != m_shapes.rend(); ++it) {
+        if (auto* hit = FindDeepestShape(**it, x, y); hit != nullptr) {
+            return hit;
+        }
+    }
+    return nullptr;
+}
+
+shapes::IShape* shapes::Picture::FindTopLevelOwner(const std::string& id) {
+    for (const auto& shape : m_shapes) {
+        if (shape->GetId() == id) {
+            return shape.get();
+        }
+        if (const auto* group = shape->AsGroup(); group != nullptr && group->FindChild(id) != nullptr) {
+            return shape.get();
+        }
+    }
+    return nullptr;
+}
+
+const shapes::IShape* shapes::Picture::FindTopLevelOwner(const std::string& id) const {
+    for (const auto& shape : m_shapes) {
+        if (shape->GetId() == id) {
+            return shape.get();
+        }
+        if (const auto* group = shape->AsGroup(); group != nullptr && group->FindChild(id) != nullptr) {
+            return shape.get();
         }
     }
     return nullptr;
@@ -183,18 +299,8 @@ size_t shapes::Picture::GetShapeIndex(const std::string& id) const {
     return FindShapeIndex(id);
 }
 
-shapes::IShape *shapes::Picture::FindShape(const std::string& id) {
-    const auto index = FindShapeIndex(id);
-    return index == m_shapes.size() ? nullptr : &m_shapes[index];
-}
-
-const shapes::IShape *shapes::Picture::FindShape(const std::string& id) const {
-    const auto index = FindShapeIndex(id);
-    return index == m_shapes.size() ? nullptr : &m_shapes[index];
-}
-
 gfx::Rect shapes::Picture::GetShapeBounds(const std::string& id) const {
-    const auto shape = FindShape(id);
+    const auto shape = FindShapeById(id);
     if (!shape) {
         throw std::invalid_argument("No such shape");
     }
@@ -202,13 +308,27 @@ gfx::Rect shapes::Picture::GetShapeBounds(const std::string& id) const {
     return shape->GetBounds();
 }
 
-const std::vector<shapes::IShape> &shapes::Picture::GetShapes() const {
+const std::vector<std::unique_ptr<shapes::IShape>> &shapes::Picture::GetShapes() const {
     return m_shapes;
+}
+
+std::vector<std::unique_ptr<shapes::IShape>> &shapes::Picture::GetShapes() {
+    return m_shapes;
+}
+
+shapes::IShape* shapes::Picture::FindTopLevelShape(const std::string& id) {
+    const auto index = FindShapeIndex(id);
+    return index == m_shapes.size() ? nullptr : m_shapes[index].get();
+}
+
+const shapes::IShape* shapes::Picture::FindTopLevelShape(const std::string& id) const {
+    const auto index = FindShapeIndex(id);
+    return index == m_shapes.size() ? nullptr : m_shapes[index].get();
 }
 
 size_t shapes::Picture::FindShapeIndex(const std::string& id) const {
     for (size_t i = 0; i < m_shapes.size(); ++i) {
-        if (m_shapes[i].GetId() == id) {
+        if (m_shapes[i]->GetId() == id) {
             return i;
         }
     }
@@ -231,4 +351,8 @@ shapes::Picture::ShapeSubscriptions shapes::Picture::SubscribeToShapeEvents(ISha
     });
 
     return subscriptions;
+}
+
+void shapes::Picture::UnsubscribeFromShape(const std::string& id) {
+    m_shapeSubscriptions.erase(id);
 }

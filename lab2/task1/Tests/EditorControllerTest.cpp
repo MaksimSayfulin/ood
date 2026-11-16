@@ -23,7 +23,7 @@ namespace {
         }
 
         void Add(const std::string& id, const std::string& type, const gfx::Rect& bounds) {
-            document.AddShape({id, gfx::Color("#4363D8"), shapes::ShapeFactory::CreateGeometry(type, bounds)});
+            document.AddShape(id, gfx::Color("#4363D8"), shapes::ShapeFactory::CreateGeometry(type, bounds));
         }
 
         [[nodiscard]] gfx::Rect BoundsOf(const std::string& id) const {
@@ -332,8 +332,8 @@ TEST_CASE("Инструменты: кнопка панели выбирает и
         editor.controller.OnPointerReleased({300, 250});
 
         REQUIRE(editor.document.GetShapesCount() == 2);
-        REQUIRE(editor.document.GetShapes().back().GetBounds() == (gfx::Rect{100, 100, 200, 150}));
-        REQUIRE(editor.controller.GetSelectedId() == editor.document.GetShapes().back().GetId());
+        REQUIRE(editor.document.GetShapes().back()->GetBounds() == (gfx::Rect{100, 100, 200, 150}));
+        REQUIRE(editor.controller.GetSelectedId() == editor.document.GetShapes().back()->GetId());
     }
 
     SECTION("Протяжка влево и вверх даёт те же положительные размеры") {
@@ -342,7 +342,7 @@ TEST_CASE("Инструменты: кнопка панели выбирает и
         editor.controller.OnPointerMoved({100, 100});
         editor.controller.OnPointerReleased({100, 100});
 
-        REQUIRE(editor.document.GetShapes().back().GetBounds() == (gfx::Rect{100, 100, 200, 200}));
+        REQUIRE(editor.document.GetShapes().back()->GetBounds() == (gfx::Rect{100, 100, 200, 200}));
     }
 
     SECTION("Одиночный щелчок с нулевым размером не создаёт фигуру") {
@@ -384,7 +384,7 @@ TEST_CASE("Инструменты: кнопка панели выбирает и
 
         editor.controller.OnPointerReleased({canvas.width + 100, canvas.height + 100});
 
-        const auto bounds = editor.document.GetShapes().back().GetBounds();
+        const auto bounds = editor.document.GetShapes().back()->GetBounds();
         REQUIRE(bounds.Right() <= canvas.width);
         REQUIRE(bounds.Bottom() <= canvas.height);
     }
@@ -421,7 +421,7 @@ TEST_CASE("Инструменты: кнопка панели выбирает и
         editor.controller.OnPointerMoved({900, 700});
         editor.controller.OnPointerReleased({900, 700});
 
-        const auto bounds = editor.document.GetShapes().back().GetBounds();
+        const auto bounds = editor.document.GetShapes().back()->GetBounds();
         REQUIRE(bounds.Right() <= canvas.width);
         REQUIRE(bounds.Bottom() <= canvas.height);
     }
@@ -560,8 +560,8 @@ TEST_CASE("Работа с файлами: Ctrl+S, Ctrl+O и Ctrl+N через �
 
         REQUIRE(editor.controller.LoadDocument(path));
         REQUIRE(editor.document.GetShapesCount() == 1);
-        REQUIRE(editor.document.GetShapes().front().GetId() == "первая");
-        REQUIRE(editor.document.GetShapes().front().GetBounds() == (gfx::Rect{10, 20, 100, 50}));
+        REQUIRE(editor.document.GetShapes().front()->GetId() == "первая");
+        REQUIRE(editor.document.GetShapes().front()->GetBounds() == (gfx::Rect{10, 20, 100, 50}));
         REQUIRE_FALSE(editor.controller.GetSelectedId().has_value());
     }
 
@@ -579,7 +579,7 @@ TEST_CASE("Работа с файлами: Ctrl+S, Ctrl+O и Ctrl+N через �
         REQUIRE_FALSE(editor.controller.LoadDocument(broken));
         REQUIRE_FALSE(editor.controller.GetLastError().empty());
         REQUIRE(editor.document.GetShapesCount() == 1);
-        REQUIRE(editor.document.GetShapes().front().GetId() == "текущая");
+        REQUIRE(editor.document.GetShapes().front()->GetId() == "текущая");
 
         std::filesystem::remove(broken);
     }

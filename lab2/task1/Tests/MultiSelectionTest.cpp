@@ -21,7 +21,7 @@ namespace {
         }
 
         void Add(const std::string& id, const std::string& type, const gfx::Rect& bounds) {
-            document.AddShape({id, gfx::Color("#4363D8"), shapes::ShapeFactory::CreateGeometry(type, bounds)});
+            document.AddShape(id, gfx::Color("#4363D8"), shapes::ShapeFactory::CreateGeometry(type, bounds));
         }
 
         [[nodiscard]] gfx::Rect BoundsOf(const std::string& id) const {
@@ -155,7 +155,7 @@ TEST_CASE("Множественное выделение: Delete удаляет 
     editor.controller.OnCommand(editor::UiCommand::DeleteShape);
 
     REQUIRE(editor.document.GetShapesCount() == 1);
-    REQUIRE(editor.document.GetShapes().front().GetId() == "третья");
+    REQUIRE(editor.document.GetShapes().front()->GetId() == "третья");
     REQUIRE(editor.controller.GetSelectedIds().empty());
     REQUIRE_FALSE(editor.controller.GetSelectedId().has_value());
 }

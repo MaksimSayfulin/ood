@@ -42,6 +42,7 @@ namespace editor {
 
         [[nodiscard]] std::optional<gfx::Rect> GetDraftBounds() const;
         [[nodiscard]] ResizeHandle GetHoveredHandle() const;
+        [[nodiscard]] bool IsRotationHovered() const;
         [[nodiscard]] double GetListScroll() const;
         [[nodiscard]] std::size_t GetShapesCount() const;
 
@@ -54,6 +55,9 @@ namespace editor {
         void Redo();
         [[nodiscard]] bool CanUndo() const;
         [[nodiscard]] bool CanRedo() const;
+
+        void GroupSelected();
+        void UngroupSelected();
 
         void ChangeColor(const gfx::Color& color);
 
@@ -73,7 +77,16 @@ namespace editor {
             std::vector<std::string> ids;
             std::vector<gfx::Rect> startBounds;
             std::optional<std::string> pressedShapeId;
+            std::optional<std::string> pendingChildId;
             bool moved = false;
+        };
+
+        struct RotateGesture {
+            gfx::Point pivot;
+            double lastPointerAngle = 0.0;
+            double totalAngle = 0.0;
+            std::vector<std::string> rootIds;
+            std::vector<ShapeState> startStates;
         };
 
         struct ResizeGesture {
@@ -98,6 +111,8 @@ namespace editor {
         void SetTool(Tool tool);
         void SelectOnly(const std::string& id);
         void ToggleSelection(const std::string& id);
+        void RemoveFromSelection(const std::string& id);
+        [[nodiscard]] bool HasSelectionWithin(const std::string& topLevelId) const;
         void ClearSelection();
         void DeleteSelected();
         void CancelGesture();
@@ -111,11 +126,14 @@ namespace editor {
 
         [[nodiscard]] MoveGesture MakeMoveGesture(const gfx::Point& point) const;
         [[nodiscard]] ResizeGesture MakeResizeGesture(const HandleHit& hit, const gfx::Point& point) const;
+        [[nodiscard]] RotateGesture MakeRotateGesture(const gfx::Point& point) const;
         void ApplyMove(const gfx::Point& point, bool disableSnap = false);
         void ApplyResize(const gfx::Point& point, bool disableSnap = false);
+        void ApplyRotation(const gfx::Point& point);
         void CommitCreatedShape();
         void CommitMove();
         void CommitResize();
+        void CommitRotation();
 
         [[nodiscard]] static gfx::Rect GroupBounds(const std::vector<gfx::Rect>& bounds);
         [[nodiscard]] static gfx::Rect Normalize(const gfx::Point& anchor, const gfx::Point& point);
@@ -134,8 +152,10 @@ namespace editor {
         std::vector<std::string> m_selectedIds;
         std::optional<MoveGesture> m_move;
         std::optional<ResizeGesture> m_resize;
+        std::optional<RotateGesture> m_rotate;
         std::optional<CreateGesture> m_create;
         ResizeHandle m_hoveredHandle = ResizeHandle::None;
+        bool m_rotationHovered = false;
         gfx::Size m_canvasSize;
         std::filesystem::path m_filePath;
         std::string m_lastError;

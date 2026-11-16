@@ -108,11 +108,31 @@ void gfx::SfmlCanvas::DrawText(const double left, const double top, const double
     m_target.draw(label, m_states);
 }
 
+void gfx::SfmlCanvas::PushRotation(const double angleDegrees, const Point& center) {
+    m_transformStack.push_back(m_states.transform);
+
+    sf::Transform rotation;
+    rotation.rotate(sf::degrees(static_cast<float>(angleDegrees)),
+                    {static_cast<float>(center.x), static_cast<float>(center.y)});
+
+    m_states.transform = m_states.transform * rotation;
+}
+
+void gfx::SfmlCanvas::PopRotation() {
+    if (m_transformStack.empty()) {
+        return;
+    }
+
+    m_states.transform = m_transformStack.back();
+    m_transformStack.pop_back();
+}
+
 void gfx::SfmlCanvas::SetOverrideColor(std::optional<sf::Color> color) {
     m_overrideColor = color;
 }
 
 void gfx::SfmlCanvas::SetOffset(const sf::Vector2f& offset) {
+    m_transformStack.clear();
     m_states.transform = sf::Transform{};
     m_states.transform.translate(offset);
 }

@@ -3,7 +3,6 @@
 #include <string>
 #include <string_view>
 
-#include "../../Graphics/Color/Color.h"
 #include "../../Graphics/Geometry/Rect.h"
 
 namespace editor {
@@ -15,6 +14,8 @@ namespace editor {
         DrawEllipse,
         DrawTriangle,
         DeleteShape,
+        Group,
+        Ungroup,
         NewDocument,
         OpenDocument,
         SaveDocument,

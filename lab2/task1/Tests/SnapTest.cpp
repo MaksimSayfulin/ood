@@ -22,7 +22,7 @@ namespace {
         }
 
         void Add(const std::string& id, const std::string& type, const gfx::Rect& bounds) {
-            document.AddShape({id, gfx::Color("#4363D8"), shapes::ShapeFactory::CreateGeometry(type, bounds)});
+            document.AddShape(id, gfx::Color("#4363D8"), shapes::ShapeFactory::CreateGeometry(type, bounds));
         }
 
         [[nodiscard]] gfx::Rect BoundsOf(const std::string& id) const {

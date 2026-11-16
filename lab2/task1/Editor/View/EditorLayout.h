@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 
+#include "../../Graphics/Color/Color.h"
 #include "../../Graphics/Geometry/Rect.h"
 #include "../Controller/EditorTypes.h"
 

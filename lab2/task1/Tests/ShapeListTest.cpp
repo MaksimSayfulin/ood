@@ -20,15 +20,15 @@ namespace {
         }
 
         void Add(const std::string& id, const std::string& type, const gfx::Rect& bounds) {
-            document.AddShape({id, gfx::Color("#4363D8"), shapes::ShapeFactory::CreateGeometry(type, bounds)});
+            document.AddShape(id, gfx::Color("#4363D8"), shapes::ShapeFactory::CreateGeometry(type, bounds));
         }
 
         [[nodiscard]] std::string TopShapeId() const {
-            return document.GetShapes().back().GetId();
+            return document.GetShapes().back()->GetId();
         }
 
         [[nodiscard]] std::string BottomShapeId() const {
-            return document.GetShapes().front().GetId();
+            return document.GetShapes().front()->GetId();
         }
     };
 }

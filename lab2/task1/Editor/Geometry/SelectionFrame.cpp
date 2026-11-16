@@ -97,6 +97,21 @@ bool editor::SelectionFrame::HitTestFrame(const gfx::Rect& shapeBounds, const gf
     return around.Contains(point) && !shapeBounds.Contains(point);
 }
 
+gfx::Point editor::SelectionFrame::GetRotationHandleCenter(const gfx::Rect& shapeBounds) {
+    return {shapeBounds.Center().x, shapeBounds.y - rotationHandleDistance};
+}
+
+gfx::Rect editor::SelectionFrame::GetRotationHandleGrabBounds(const gfx::Rect& shapeBounds) {
+    const auto center = GetRotationHandleCenter(shapeBounds);
+    const double size = rotationHandleRadius * 2 + 8.0;
+
+    return {center.x - size / 2, center.y - size / 2, size, size};
+}
+
+bool editor::SelectionFrame::HitTestRotationHandle(const gfx::Rect& shapeBounds, const gfx::Point& point) {
+    return GetRotationHandleGrabBounds(shapeBounds).Contains(point);
+}
+
 gfx::Rect editor::SelectionFrame::ApplyHandle(const gfx::Rect& startBounds, const ResizeHandle handle,
                                               const gfx::Point& delta, const double minSize,
                                               const gfx::Size& canvasSize) {

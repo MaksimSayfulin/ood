@@ -2,33 +2,69 @@
 
 #include <algorithm>
 #include <cctype>
-#include <fstream>
 #include <format>
+#include <fstream>
 #include <ostream>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <unordered_set>
 
+#include "../../Shape/model/GroupShape/GroupShape.h"
+#include "../../Shape/model/Shape/Shape.h"
 #include "../../Shape/model/ShapeFactory.h"
 
 namespace {
     constexpr std::string_view fileHeader = "shapes";
-    constexpr int fileVersion = 1;
+    constexpr int fileVersion = 3;
+    constexpr int firstVersion = 1;
+    constexpr int groupedVersion = 2;
+    constexpr int rotatedVersion = 3;
+
+    std::string FormatNumber(const double value) {
+        return std::format("{:.17g}", value);
+    }
 
     class ShapeSavingVisitor : public shapes::IShapeVisitor {
     public:
         explicit ShapeSavingVisitor(std::ostream& output) : m_output(output) {}
 
-        void Visit(const shapes::IShape& shape) const override {
-            const auto bounds = shape.GetBounds();
-            m_output << "shape " << shape.GetGeometry()->GetShapeName() << ' ' << shape.GetId() << ' '
-                     << bounds.x << ' ' << bounds.y << ' ' << bounds.width << ' ' << bounds.height << ' '
-                     << shape.GetColor().GetColor() << '\n';
+        void Visit(const shapes::Shape& shape) override {
+            const auto* geometry = shape.GetGeometry();
+            if (geometry == nullptr) {
+                throw shapes::DocumentError(
+                    std::format("Нельзя сохранить фигуру '{}' без геометрии", shape.GetId()));
+            }
+
+            Indent();
+            const auto bounds = shape.GetLocalBounds();
+            m_output << "shape " << geometry->GetShapeName() << ' ' << shape.GetId() << ' '
+                     << FormatNumber(bounds.x) << ' ' << FormatNumber(bounds.y) << ' '
+                     << FormatNumber(bounds.width) << ' ' << FormatNumber(bounds.height) << ' '
+                     << shape.GetColor().GetColor() << ' ' << FormatNumber(shape.GetAngle()) << '\n';
+        }
+
+        void Visit(const shapes::GroupShape& group) override {
+            Indent();
+            m_output << "group " << group.GetId() << ' ' << FormatNumber(group.GetAngle()) << '\n';
+
+            ++m_indent;
+            for (const auto& child : group.GetChildren()) {
+                child->Accept(*this);
+            }
+            --m_indent;
+
+            Indent();
+            m_output << "end\n";
         }
 
     private:
+        void Indent() {
+            m_output << std::string(static_cast<std::size_t>(m_indent) * 2, ' ');
+        }
+
         std::ostream& m_output;
+        int m_indent = 0;
     };
 
     std::vector<std::string> Split(const std::string& line) {
@@ -69,9 +105,54 @@ namespace {
         }
         return gfx::Color{token};
     }
+
+    void AppendShape(std::vector<std::unique_ptr<shapes::IShape>>& roots,
+                     const std::vector<shapes::GroupShape*>& groups,
+                     std::unique_ptr<shapes::IShape> shape) {
+        if (groups.empty()) {
+            roots.push_back(std::move(shape));
+        } else {
+            groups.back()->AddChild(std::move(shape));
+        }
+    }
+
+    std::unique_ptr<shapes::IShape> ParseShape(const std::vector<std::string>& tokens, int lineNumber,
+                                               int version) {
+        const std::size_t expectedTokens = version >= rotatedVersion ? 9 : 8;
+        if (tokens.size() != expectedTokens) {
+            Fail(lineNumber, version >= rotatedVersion
+                                 ? "фигура должна задаваться 8 параметрами: тип, id, x, y, ширина, высота, цвет, угол"
+                                 : "фигура должна задаваться 7 параметрами: тип, id, x, y, ширина, высота, цвет");
+        }
+
+        const auto& type = tokens[1];
+        const auto& id = tokens[2];
+        if (!shapes::ShapeFactory::IsSupported(type)) {
+            Fail(lineNumber, std::format("тип фигуры '{}' не поддерживается", type));
+        }
+
+        const gfx::Rect bounds{
+            ParseNumber(tokens[3], lineNumber, "x"),
+            ParseNumber(tokens[4], lineNumber, "y"),
+            ParseNumber(tokens[5], lineNumber, "ширина"),
+            ParseNumber(tokens[6], lineNumber, "высота")
+        };
+        if (!bounds.IsValid()) {
+            Fail(lineNumber, "размеры фигуры не могут быть отрицательными");
+        }
+
+        auto shape = std::make_unique<shapes::Shape>(
+            id, ParseColor(tokens[7], lineNumber), shapes::ShapeFactory::CreateGeometry(type, bounds));
+
+        if (version >= rotatedVersion) {
+            shape->SetAngle(ParseNumber(tokens[8], lineNumber, "угол"));
+        }
+
+        return shape;
+    }
 }
 
-void shapes::DocumentSerializer::Save(const std::vector<IShape>& shapes, std::ostream& output) {
+void shapes::DocumentSerializer::Save(const std::vector<std::unique_ptr<IShape>>& shapes, std::ostream& output) {
     if (!output) {
         throw DocumentError("Не удалось записать документ: поток недоступен");
     }
@@ -79,13 +160,13 @@ void shapes::DocumentSerializer::Save(const std::vector<IShape>& shapes, std::os
     ShapeSavingVisitor visitor(output);
     output << fileHeader << ' ' << fileVersion << '\n';
     for (const auto& shape : shapes) {
-        shape.Accept(visitor);
+        shape->Accept(visitor);
     }
 }
 
-void shapes::DocumentSerializer::SaveToFile(const std::vector<IShape>& shapes,
+void shapes::DocumentSerializer::SaveToFile(const std::vector<std::unique_ptr<IShape>>& shapes,
                                             const std::filesystem::path& path) {
-    std::ofstream file(path, std::ios::binary | std::ios::trunc );
+    std::ofstream file(path, std::ios::binary | std::ios::trunc);
     if (!file) {
         throw DocumentError(std::format("Не удалось открыть файл '{}' для записи", path.string()));
     }
@@ -98,14 +179,16 @@ void shapes::DocumentSerializer::SaveToFile(const std::vector<IShape>& shapes,
     }
 }
 
-std::vector<shapes::IShape> shapes::DocumentSerializer::Load(std::istream& input) {
+std::vector<std::unique_ptr<shapes::IShape>> shapes::DocumentSerializer::Load(std::istream& input) {
     if (!input) {
         throw DocumentError("Не удалось прочитать документ: файл недоступен");
     }
 
-    std::vector<IShape> shapes;
+    std::vector<std::unique_ptr<IShape>> shapes;
     std::unordered_set<std::string> identifiers;
+    std::vector<GroupShape*> groups;
     bool headerRead = false;
+    int version = 0;
     std::string line;
     int lineNumber = 0;
 
@@ -124,51 +207,70 @@ std::vector<shapes::IShape> shapes::DocumentSerializer::Load(std::istream& input
             if (tokens.size() != 2 || tokens[0] != fileHeader) {
                 Fail(lineNumber, "файл не является документом редактора");
             }
-            if (ParseNumber(tokens[1], lineNumber, "версия") != fileVersion) {
+            version = static_cast<int>(ParseNumber(tokens[1], lineNumber, "версия"));
+            if (version < firstVersion || version > fileVersion) {
                 Fail(lineNumber, std::format("неподдерживаемая версия '{}'", tokens[1]));
             }
             headerRead = true;
             continue;
         }
 
+        if (tokens.front() == "end") {
+            if (version < groupedVersion || tokens.size() != 1) {
+                Fail(lineNumber, "неизвестная команда 'end'");
+            }
+            if (groups.empty()) {
+                Fail(lineNumber, "закрывающая end без открытой группы");
+            }
+            groups.pop_back();
+            continue;
+        }
+
+        if (tokens.front() == "group") {
+            const std::size_t expectedTokens = version >= rotatedVersion ? 3 : 2;
+            if (version < groupedVersion || tokens.size() != expectedTokens) {
+                Fail(lineNumber, "группа должна задаваться как: group <id> [угол]");
+            }
+
+            const auto& id = tokens[1];
+            if (!identifiers.insert(id).second) {
+                Fail(lineNumber, std::format("фигура с идентификатором '{}' уже есть в документе", id));
+            }
+
+            auto group = std::make_unique<GroupShape>(id);
+            if (version >= rotatedVersion) {
+                group->SetAngle(ParseNumber(tokens[2], lineNumber, "угол"));
+            }
+
+            auto* rawGroup = group.get();
+            AppendShape(shapes, groups, std::move(group));
+            groups.push_back(rawGroup);
+            continue;
+        }
+
         if (tokens.front() != "shape") {
             Fail(lineNumber, std::format("неизвестная команда '{}'", tokens.front()));
         }
-        if (tokens.size() != 8) {
-            Fail(lineNumber, "фигура должна задаваться 7 параметрами: тип, id, x, y, ширина, высота, цвет");
-        }
 
-        const auto& type = tokens[1];
-        const auto& id = tokens[2];
-        if (!ShapeFactory::IsSupported(type)) {
-            Fail(lineNumber, std::format("тип фигуры '{}' не поддерживается", type));
-        }
+        const auto& id = tokens.size() > 2 ? tokens[2] : tokens.front();
         if (!identifiers.insert(id).second) {
             Fail(lineNumber, std::format("фигура с идентификатором '{}' уже есть в документе", id));
         }
 
-        const gfx::Rect bounds{
-            ParseNumber(tokens[3], lineNumber, "x"),
-            ParseNumber(tokens[4], lineNumber, "y"),
-            ParseNumber(tokens[5], lineNumber, "ширина"),
-            ParseNumber(tokens[6], lineNumber, "высота")
-        };
-        if (!bounds.IsValid()) {
-            Fail(lineNumber, "размеры фигуры не могут быть отрицательными");
-        }
-
-        shapes.emplace_back(id, ParseColor(tokens[7], lineNumber),
-                              ShapeFactory::CreateGeometry(type, bounds));
+        AppendShape(shapes, groups, ParseShape(tokens, lineNumber, version));
     }
 
     if (!headerRead) {
         throw DocumentError("Файл пуст или не содержит заголовка документа");
     }
+    if (!groups.empty()) {
+        throw DocumentError("Группа не закрыта: ожидается end");
+    }
 
     return shapes;
 }
 
-std::vector<shapes::IShape> shapes::DocumentSerializer::LoadFromFile(const std::filesystem::path& path) {
+std::vector<std::unique_ptr<shapes::IShape>> shapes::DocumentSerializer::LoadFromFile(const std::filesystem::path& path) {
     std::ifstream file(path, std::ios::binary);
     if (!file) {
         throw DocumentError(std::format("Не удалось открыть файл '{}'", path.string()));

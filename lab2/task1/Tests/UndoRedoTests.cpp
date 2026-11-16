@@ -23,7 +23,7 @@ namespace {
         }
 
         void Add(const std::string& id, const std::string& type, const gfx::Rect& bounds) {
-            document.AddShape({id, gfx::Color("#4363D8"), shapes::ShapeFactory::CreateGeometry(type, bounds)});
+            document.AddShape(id, gfx::Color("#4363D8"), shapes::ShapeFactory::CreateGeometry(type, bounds));
         }
 
         [[nodiscard]] gfx::Rect BoundsOf(const std::string& id) const {
@@ -68,7 +68,7 @@ TEST_CASE("UndoRedo: добавление фигуры отменяется и �
     editor.controller.Redo();
 
     REQUIRE(editor.document.GetShapesCount() == 1);
-    REQUIRE(editor.document.GetShapes().front().GetBounds() == gfx::Rect{100, 100, 200, 150});
+    REQUIRE(editor.document.GetShapes().front()->GetBounds() == gfx::Rect{100, 100, 200, 150});
 }
 
 TEST_CASE("UndoRedo: удаление фигуры отменяется и повторяется как одна операция") {
@@ -83,7 +83,7 @@ TEST_CASE("UndoRedo: удаление фигуры отменяется и по�
     editor.controller.Undo();
 
     REQUIRE(editor.document.GetShapesCount() == 1);
-    REQUIRE(editor.document.GetShapes().front().GetId() == "прямоугольник");
+    REQUIRE(editor.document.GetShapes().front()->GetId() == "прямоугольник");
     REQUIRE(editor.BoundsOf("прямоугольник") == gfx::Rect{100, 100, 100, 100});
 
     editor.controller.Redo();
@@ -210,10 +210,10 @@ TEST_CASE("UndoRedo: Undo нескольких удалений восстана
     editor.controller.Undo();
     REQUIRE(editor.document.GetShapesCount() == 3);
 
-    REQUIRE(editor.document.GetShapes().front().GetId() == "первая");
-    REQUIRE(editor.document.GetShapes().front().GetBounds() == gfx::Rect{10, 10, 50, 50});
-    REQUIRE(editor.document.GetShapes().at(1).GetId() == "вторая");
-    REQUIRE(editor.document.GetShapes().at(2).GetId() == "третья");
+    REQUIRE(editor.document.GetShapes().front()->GetId() == "первая");
+    REQUIRE(editor.document.GetShapes().front()->GetBounds() == gfx::Rect{10, 10, 50, 50});
+    REQUIRE(editor.document.GetShapes().at(1)->GetId() == "вторая");
+    REQUIRE(editor.document.GetShapes().at(2)->GetId() == "третья");
 
     editor.controller.Redo();
     REQUIRE(editor.document.GetShapesCount() == 1);
@@ -267,8 +267,8 @@ TEST_CASE("UndoRedo: сохранение и загрузка не затраг�
 
     REQUIRE(editor.controller.LoadDocument(path));
     REQUIRE(editor.document.GetShapesCount() == 1);
-    REQUIRE(editor.document.GetShapes().front().GetId() == "прямоугольник");
-    REQUIRE(editor.document.GetShapes().front().GetBounds() == gfx::Rect{10, 20, 100, 50});
+    REQUIRE(editor.document.GetShapes().front()->GetId() == "прямоугольник");
+    REQUIRE(editor.document.GetShapes().front()->GetBounds() == gfx::Rect{10, 20, 100, 50});
 
     std::filesystem::remove(path);
 }
@@ -279,26 +279,26 @@ TEST_CASE("UndoRedo: перестановка фигуры в списке сл�
     editor.Add("средняя", "ellipse", {200, 200, 100, 100});
     editor.Add("верхняя", "triangle", {300, 300, 100, 100});
 
-    REQUIRE(editor.document.GetShapes().front().GetId() == "нижняя");
-    REQUIRE(editor.document.GetShapes().back().GetId() == "верхняя");
+    REQUIRE(editor.document.GetShapes().front()->GetId() == "нижняя");
+    REQUIRE(editor.document.GetShapes().back()->GetId() == "верхняя");
 
     editor.controller.OnListRowPressed(2);
     editor.controller.OnListRowMoved(0);
     editor.controller.OnListRowReleased();
 
-    REQUIRE(editor.document.GetShapes().front().GetId() == "средняя");
-    REQUIRE(editor.document.GetShapes().back().GetId() == "нижняя");
+    REQUIRE(editor.document.GetShapes().front()->GetId() == "средняя");
+    REQUIRE(editor.document.GetShapes().back()->GetId() == "нижняя");
     REQUIRE(editor.controller.CanUndo());
 
     editor.controller.Undo();
 
-    REQUIRE(editor.document.GetShapes().front().GetId() == "нижняя");
-    REQUIRE(editor.document.GetShapes().back().GetId() == "верхняя");
+    REQUIRE(editor.document.GetShapes().front()->GetId() == "нижняя");
+    REQUIRE(editor.document.GetShapes().back()->GetId() == "верхняя");
 
     editor.controller.Redo();
 
-    REQUIRE(editor.document.GetShapes().front().GetId() == "средняя");
-    REQUIRE(editor.document.GetShapes().back().GetId() == "нижняя");
+    REQUIRE(editor.document.GetShapes().front()->GetId() == "средняя");
+    REQUIRE(editor.document.GetShapes().back()->GetId() == "нижняя");
 }
 
 TEST_CASE("UndoRedo: Redo после Undo до пустого холста не выбрасывает 'no such shape'") {

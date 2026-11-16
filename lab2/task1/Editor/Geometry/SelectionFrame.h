@@ -12,6 +12,8 @@ namespace editor {
         static constexpr double handleGrabSize = 18.0;
         static constexpr double frameGrabWidth = 6.0;
         static constexpr double overhang = handleGrabSize / 2;
+        static constexpr double rotationHandleDistance = 30.0;
+        static constexpr double rotationHandleRadius = 6.0;
 
         [[nodiscard]] static gfx::Rect GetFrameBounds(const gfx::Rect& shapeBounds);
 
@@ -24,6 +26,10 @@ namespace editor {
         [[nodiscard]] static ResizeHandle HitTestHandle(const gfx::Rect& shapeBounds, const gfx::Point& point);
 
         [[nodiscard]] static bool HitTestFrame(const gfx::Rect& shapeBounds, const gfx::Point& point);
+
+        [[nodiscard]] static gfx::Point GetRotationHandleCenter(const gfx::Rect& shapeBounds);
+        [[nodiscard]] static gfx::Rect GetRotationHandleGrabBounds(const gfx::Rect& shapeBounds);
+        [[nodiscard]] static bool HitTestRotationHandle(const gfx::Rect& shapeBounds, const gfx::Point& point);
 
         [[nodiscard]] static gfx::Rect ApplyHandle(const gfx::Rect& startBounds, ResizeHandle handle,
                                                    const gfx::Point& delta, double minSize,

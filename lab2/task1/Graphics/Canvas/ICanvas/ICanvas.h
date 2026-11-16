@@ -23,6 +23,9 @@ namespace gfx {
         virtual void DrawEllipse(double cx, double cy, double rx, double ry) = 0;
         virtual void DrawText(double left, double top, double fontSize, std::string text) = 0;
 
+        virtual void PushRotation(double angleDegrees, const Point& center);
+        virtual void PopRotation();
+
     protected:
         void TrackPath(double x, double y);
 

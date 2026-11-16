@@ -205,7 +205,8 @@ void editor::EditorWindow::HandleEvents(EditorController& controller) {
             const auto selection = controller.GetSelectionBounds();
             const bool onSelectionUi = selection
                 && (SelectionFrame::HitTestHandle(*selection, canvasPoint) != ResizeHandle::None
-                    || SelectionFrame::HitTestFrame(*selection, canvasPoint));
+                    || SelectionFrame::HitTestFrame(*selection, canvasPoint)
+                    || SelectionFrame::HitTestRotationHandle(*selection, canvasPoint));
 
             m_dragStartedOnCanvas = m_canvasBounds.Contains(windowPoint) || onSelectionUi;
             if (m_dragStartedOnCanvas) {
@@ -281,6 +282,10 @@ void editor::EditorWindow::HandleKey(EditorController& controller, const sf::Eve
         m_commandEvent(UiCommand::OpenDocument);
     } else if (control && key.code == sf::Keyboard::Key::N) {
         m_commandEvent(UiCommand::NewDocument);
+    } else if (control && key.code == sf::Keyboard::Key::G && shift) {
+        m_commandEvent(UiCommand::Ungroup);
+    } else if (control && key.code == sf::Keyboard::Key::G) {
+        m_commandEvent(UiCommand::Group);
     } else if (key.code == sf::Keyboard::Key::Delete || key.code == sf::Keyboard::Key::Backspace) {
         m_commandEvent(UiCommand::DeleteShape);
     } else if (key.code == sf::Keyboard::Key::Escape) {
@@ -296,7 +301,11 @@ void editor::EditorWindow::HandleTextEntered(const sf::Event::TextEntered& enter
 
 void editor::EditorWindow::UpdateCursor(const EditorController& controller) {
     const bool drawing = controller.GetTool() != Tool::Select;
-    const auto type = drawing ? sf::Cursor::Type::Cross : CursorTypeFor(controller.GetHoveredHandle());
+    const auto type = drawing
+        ? sf::Cursor::Type::Cross
+        : (controller.IsRotationHovered()
+               ? sf::Cursor::Type::Hand
+               : CursorTypeFor(controller.GetHoveredHandle()));
 
     if (type == m_appliedCursor) {
         return;

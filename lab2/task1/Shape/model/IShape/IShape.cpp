@@ -1,45 +1,30 @@
 #include "IShape.h"
 
-#include <format>
-#include <random>
+#include <cmath>
+#include <numbers>
 #include <utility>
 
-shapes::IShape::IShape(std::string id, gfx::Color color, std::unique_ptr<IShapeGeometry> geometry)
-    : m_id(std::move(id))
-    , m_color(std::move(color))
-    , m_geometry(std::move(geometry)) {}
-
-shapes::IShape::IShape(const IShape& other)
-    : m_id(other.m_id)
-    , m_color(other.m_color)
-    , m_geometry(other.m_geometry ? std::unique_ptr<IShapeGeometry>(other.m_geometry->Clone()) : nullptr) {}
-
-shapes::IShape& shapes::IShape::operator=(const IShape& other) {
-    if (this != &other) {
-        m_id = other.m_id;
-        m_color = other.m_color;
-        m_geometry = other.m_geometry ? std::unique_ptr<IShapeGeometry>(other.m_geometry->Clone()) : nullptr;
-    }
-    return *this;
-}
+#include "../GroupShape/GroupShape.h"
+#include "../Shape/Shape.h"
 
 namespace {
-    std::string GenerateRandomId() {
-        static std::random_device rd;
-        static std::mt19937 gen(rd());
-        std::uniform_int_distribution<> distribution(0, 999999);
+    constexpr double angleEpsilon = 1e-9;
 
-        return std::format("clone_{}", distribution(gen));
+    gfx::Point RotatePoint(const gfx::Point& point, const gfx::Point& pivot, const double degrees) {
+        const double radians = degrees * std::numbers::pi / 180.0;
+        const double cosine = std::cos(radians);
+        const double sine = std::sin(radians);
+        const double dx = point.x - pivot.x;
+        const double dy = point.y - pivot.y;
+
+        return {pivot.x + dx * cosine - dy * sine,
+                pivot.y + dx * sine + dy * cosine};
     }
 }
 
-shapes::IShape shapes::IShape::Clone() const {
-    return {
-        GenerateRandomId(),
-        m_color,
-        m_geometry ? std::unique_ptr<IShapeGeometry>(m_geometry->Clone()) : nullptr
-    };
-}
+shapes::IShape::IShape(std::string id, gfx::Color color)
+    : m_id(std::move(id))
+    , m_color(std::move(color)) {}
 
 std::string shapes::IShape::GetId() const {
     return m_id;
@@ -49,11 +34,14 @@ gfx::Color shapes::IShape::GetColor() const {
     return m_color;
 }
 
-const shapes::IShapeGeometry *shapes::IShape::GetGeometry() const {
-    return m_geometry.get();
+const shapes::IShapeGeometry* shapes::IShape::GetGeometry() const {
+    return nullptr;
 }
 
-void shapes::IShape::SetColor(const gfx::Color &color) {
+void shapes::IShape::SetGeometry(std::unique_ptr<IShapeGeometry>) {
+}
+
+void shapes::IShape::SetColor(const gfx::Color& color) {
     if (m_color == color) {
         return;
     }
@@ -61,45 +49,57 @@ void shapes::IShape::SetColor(const gfx::Color &color) {
     m_colorChangedEvent(*this, m_color);
 }
 
-void shapes::IShape::SetGeometry(std::unique_ptr<IShapeGeometry> geometry) {
-    m_geometry = std::move(geometry);
-    if (m_geometry) {
-        m_geometryChangedEvent(*this, *m_geometry);
-    }
+gfx::Rect shapes::IShape::GetLocalBounds() const {
+    return GetBounds();
 }
 
-gfx::Rect shapes::IShape::GetBounds() const {
-    return m_geometry ? m_geometry->GetBounds() : gfx::Rect{};
+void shapes::IShape::SetLocalBounds(const gfx::Rect& bounds) {
+    SetBounds(bounds);
 }
 
-void shapes::IShape::SetBounds(const gfx::Rect& bounds) {
-    if (!m_geometry) {
+double shapes::IShape::GetAngle() const {
+    return m_angle;
+}
+
+void shapes::IShape::SetAngle(const double degrees) {
+    m_angle = degrees;
+}
+
+bool shapes::IShape::HasRotation() const {
+    return std::abs(m_angle) > angleEpsilon;
+}
+
+void shapes::IShape::RotateAround(const gfx::Point& pivot, const double degrees) {
+    if (degrees == 0.0 || std::abs(degrees) <= angleEpsilon) {
         return;
     }
 
-    m_geometry->SetBounds(bounds);
-    m_geometryChangedEvent(*this, *m_geometry);
+    const gfx::Point center = GetLocalBounds().Center();
+    const gfx::Point rotated = RotatePoint(center, pivot, degrees);
+
+    Move(rotated.x - center.x, rotated.y - center.y);
+    m_angle += degrees;
 }
 
-void shapes::IShape::Move(const double x, const double y) {
-    if (x == 0 && y == 0) {
-        return;
-    }
-
-    if (m_geometry) {
-        m_geometry->Move(x, y);
-    }
-
-    m_moveEvent(*this, x, y);
+shapes::GroupShape* shapes::IShape::AsGroup() {
+    return nullptr;
 }
 
-void shapes::IShape::Draw(gfx::ICanvas &canvas) const {
+const shapes::GroupShape* shapes::IShape::AsGroup() const {
+    return nullptr;
+}
+
+void shapes::IShape::Draw(gfx::ICanvas& canvas) const {
     ShapeDrawingVisitor visitor{canvas};
     Accept(visitor);
 }
 
-void shapes::IShape::Accept(IShapeVisitor &visitor) const {
-    visitor.Visit(*this);
+void shapes::IShape::NotifyMoved(const double dx, const double dy) {
+    m_moveEvent(*this, dx, dy);
+}
+
+void shapes::IShape::NotifyGeometryChanged(const IShapeGeometry& geometry) {
+    m_geometryChangedEvent(*this, geometry);
 }
 
 boost::signals2::signal<void(const shapes::IShape&, const gfx::Color&)>&
@@ -112,6 +112,29 @@ shapes::IShape::OnGeometryChanged() {
     return m_geometryChangedEvent;
 }
 
-boost::signals2::signal<void(const shapes::IShape&, double, double)>&shapes::IShape::OnMove() {
+boost::signals2::signal<void(const shapes::IShape&, double, double)>& shapes::IShape::OnMove() {
     return m_moveEvent;
+}
+
+void shapes::ShapeDrawingVisitor::Visit(const Shape& shape) {
+    const auto* geometry = shape.GetGeometry();
+    if (geometry == nullptr) {
+        return;
+    }
+
+    m_canvas.SetColor(shape.GetColor());
+
+    if (shape.HasRotation()) {
+        m_canvas.PushRotation(shape.GetAngle(), shape.GetLocalBounds().Center());
+        geometry->Draw(m_canvas);
+        m_canvas.PopRotation();
+    } else {
+        geometry->Draw(m_canvas);
+    }
+}
+
+void shapes::ShapeDrawingVisitor::Visit(const GroupShape& group) {
+    for (const auto& child : group.GetChildren()) {
+        child->Accept(*this);
+    }
 }

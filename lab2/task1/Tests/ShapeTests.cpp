@@ -1,7 +1,8 @@
 #define CATCH_CONFIG_MAIN
 #include "../Catch/Catch.hpp"
 #include "../Graphics/Canvas/ICanvas/ICanvas.h"
-#include "../Shape/model/IShape/IShape.h"
+#include "../Shape/model/GroupShape/GroupShape.h"
+#include "../Shape/model/Shape/Shape.h"
 #include "../Shape/model/ShapeGeometry/IShapeGeometry.h"
 
 #include <memory>
@@ -39,6 +40,8 @@ public:
         moveCalled = true;
         accumulatedX += x;
         accumulatedY += y;
+        m_bounds.x += x;
+        m_bounds.y += y;
     }
 
     [[nodiscard]] bool Contains(double, double) const override {
@@ -66,22 +69,20 @@ public:
     }
 };
 
-TEST_CASE("IShape: Инициализация и геттеры", "[IShape]") {
+TEST_CASE("IShape: инициализация и геттеры", "[IShape]") {
     auto geomPtr = std::make_unique<MockGeometry>();
     const auto* rawGeomPtr = geomPtr.get();
 
-    shapes::IShape shape("shape_1", gfx::Color("#FF0000"), std::move(geomPtr));
+    shapes::Shape shape("shape_1", gfx::Color("#FF0000"), std::move(geomPtr));
 
-    SECTION("Инициализация корректно сохраняет ID, цвет и геометрию") {
-        REQUIRE(shape.GetId() == "shape_1");
-        REQUIRE(shape.GetColor().GetColor() == "#FF0000");
-        REQUIRE(shape.GetGeometry() == rawGeomPtr);
-    }
+    REQUIRE(shape.GetId() == "shape_1");
+    REQUIRE(shape.GetColor().GetColor() == "#FF0000");
+    REQUIRE(shape.GetGeometry() == rawGeomPtr);
 }
 
-TEST_CASE("IShape: Изменение состояния (Сеттеры)", "[IShape]") {
+TEST_CASE("IShape: изменение состояния", "[IShape]") {
     auto geomPtr1 = std::make_unique<MockGeometry>();
-    shapes::IShape shape("shape_1", gfx::Color("#FF0000"), std::move(geomPtr1));
+    shapes::Shape shape("shape_1", gfx::Color("#FF0000"), std::move(geomPtr1));
 
     SECTION("Изменение цвета фигуры") {
         shape.SetColor(gfx::Color("#00FF00"));
@@ -97,10 +98,10 @@ TEST_CASE("IShape: Изменение состояния (Сеттеры)", "[IS
     }
 }
 
-TEST_CASE("IShape: Вызовы Move и Draw", "[IShape]") {
+TEST_CASE("IShape: вызовы Move и Draw", "[IShape]") {
     auto geomPtr = std::make_unique<MockGeometry>();
     auto* mockGeom = geomPtr.get();
-    shapes::IShape shape("shape_1", gfx::Color("#123456"), std::move(geomPtr));
+    shapes::Shape shape("shape_1", gfx::Color("#123456"), std::move(geomPtr));
 
     SECTION("Move передает смещение внутрь геометрии") {
         shape.Move(15.5, -10.0);
@@ -119,83 +120,20 @@ TEST_CASE("IShape: Вызовы Move и Draw", "[IShape]") {
     }
 }
 
-TEST_CASE("IShape: Семантика копирования (Глубокое копирование)", "[IShape]") {
-    auto geomPtr = std::make_unique<MockGeometry>();
-    shapes::IShape original("orig_id", gfx::Color("#AABBCC"), std::move(geomPtr));
+TEST_CASE("IShape: Clone создает независимую копию с тем же идентификатором", "[IShape]") {
+    shapes::Shape original("original_id", gfx::Color("#FF00FF"),
+                           std::make_unique<MockGeometry>());
 
-    SECTION("Конструктор копирования сохраняет исходный ID и делает глубокую копию геометрии") {
-        shapes::IShape copy(original);
+    auto cloned = original.Clone();
 
-        REQUIRE(copy.GetId() == original.GetId());
-        REQUIRE(copy.GetColor().GetColor() == original.GetColor().GetColor());
-        REQUIRE(copy.GetGeometry() != original.GetGeometry());
-        REQUIRE(copy.GetGeometry() != nullptr);
-    }
-
-    SECTION("Оператор присваивания копированием корректно обновляет данные и геометрию") {
-        auto otherGeom = std::make_unique<MockGeometry>();
-        shapes::IShape target("target_id", gfx::Color("#000000"), std::move(otherGeom));
-
-        target = original;
-
-        REQUIRE(target.GetId() == "orig_id");
-        REQUIRE(target.GetColor().GetColor() == "#AABBCC");
-        REQUIRE(target.GetGeometry() != original.GetGeometry());
-    }
-
-    SECTION("Модификация копии не влияет на оригинальный объект") {
-        shapes::IShape copy(original);
-        copy.SetColor(gfx::Color("#FFFFFF"));
-        copy.Move(100.0, 100.0);
-
-        REQUIRE(original.GetColor().GetColor() == "#AABBCC");
-        const auto* origGeom = dynamic_cast<const MockGeometry*>(original.GetGeometry());
-        REQUIRE_FALSE(origGeom->moveCalled);
-    }
+    REQUIRE(cloned->GetId() == original.GetId());
+    REQUIRE(cloned->GetColor().GetColor() == "#FF00FF");
+    REQUIRE(cloned->GetGeometry() != original.GetGeometry());
+    REQUIRE(cloned->GetGeometry() != nullptr);
 }
 
-TEST_CASE("IShape: Семантика перемещения (Move)", "[IShape]") {
-    auto geomPtr = std::make_unique<MockGeometry>();
-    const auto* rawGeom = geomPtr.get();
-    shapes::IShape source("movable_id", gfx::Color("#112233"), std::move(geomPtr));
-
-    SECTION("Конструктор перемещения передает владение ресурсами") {
-        shapes::IShape destination(std::move(source));
-
-        REQUIRE(destination.GetId() == "movable_id");
-        REQUIRE(destination.GetColor().GetColor() == "#112233");
-        REQUIRE(destination.GetGeometry() == rawGeom);
-    }
-
-    SECTION("Оператор присваивания перемещением передает владение ресурсами") {
-        auto dummyGeom = std::make_unique<MockGeometry>();
-        shapes::IShape destination("dummy_id", gfx::Color("#000000"), std::move(dummyGeom));
-
-        destination = std::move(source);
-
-        REQUIRE(destination.GetId() == "movable_id");
-        REQUIRE(destination.GetColor().GetColor() == "#112233");
-        REQUIRE(destination.GetGeometry() == rawGeom);
-    }
-}
-
-TEST_CASE("IShape: Метод Clone()", "[IShape]") {
-    auto geomPtr = std::make_unique<MockGeometry>();
-    shapes::IShape original("original_id", gfx::Color("#FF00FF"), std::move(geomPtr));
-
-    shapes::IShape cloned = original.Clone();
-
-    SECTION("Clone создает объект с новым ID, но сохраняет цвет и дублирует геометрию") {
-        REQUIRE(cloned.GetId() != original.GetId());
-        REQUIRE(cloned.GetId().rfind("clone_", 0) == 0);
-        REQUIRE(cloned.GetColor().GetColor() == "#FF00FF");
-        REQUIRE(cloned.GetGeometry() != original.GetGeometry());
-        REQUIRE(cloned.GetGeometry() != nullptr);
-    }
-}
-
-TEST_CASE("IShape: Безопасность при работе с nullptr геометрией", "[IShape]") {
-    shapes::IShape shapeWithNull("null_shape", gfx::Color("#000000"), nullptr);
+TEST_CASE("IShape: безопасность при работе с nullptr геометрией", "[IShape]") {
+    shapes::Shape shapeWithNull("null_shape", gfx::Color("#000000"), nullptr);
 
     SECTION("Защита от падения при вызове Move и Draw на нулевой геометрии") {
         MockCanvas canvas;
@@ -207,8 +145,33 @@ TEST_CASE("IShape: Безопасность при работе с nullptr ге�
 
     SECTION("Клонирование фигуры с nullptr геометрией не вызывает аварийное завершение") {
         REQUIRE_NOTHROW([&]() {
-            shapes::IShape clone = shapeWithNull.Clone();
-            REQUIRE(clone.GetGeometry() == nullptr);
+            auto clone = shapeWithNull.Clone();
+            REQUIRE(clone->GetGeometry() == nullptr);
         }());
     }
+}
+
+TEST_CASE("GroupShape: границы, попадание и рекурсивное клонирование", "[IShape][Group]") {
+    auto first = std::make_unique<shapes::Shape>(
+        "first", gfx::Color("#FF0000"),
+        std::make_unique<MockGeometry>());
+    first->SetBounds({10, 10, 20, 20});
+
+    auto second = std::make_unique<shapes::Shape>(
+        "second", gfx::Color("#00FF00"),
+        std::make_unique<MockGeometry>());
+    second->SetBounds({50, 40, 30, 10});
+
+    shapes::GroupShape group("group", {});
+    group.AddChild(std::move(first));
+    group.AddChild(std::move(second));
+
+    REQUIRE(group.GetBounds() == (gfx::Rect{10, 10, 70, 40}));
+    REQUIRE(group.GetChildCount() == 2);
+
+    auto clone = group.Clone();
+    REQUIRE(clone->GetId() == "group");
+    REQUIRE(clone->AsGroup() != nullptr);
+    REQUIRE(clone->AsGroup()->GetChildCount() == 2);
+    REQUIRE(clone->GetBounds() == group.GetBounds());
 }

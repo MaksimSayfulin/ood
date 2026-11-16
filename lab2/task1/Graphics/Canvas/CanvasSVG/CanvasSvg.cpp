@@ -1,5 +1,6 @@
 #include "CanvasSvg.h"
 
+#include <cmath>
 #include <stdexcept>
 
 gfx::CanvasSvg::CanvasSvg(std::ostream &stream): m_stream(stream) {
@@ -11,7 +12,33 @@ gfx::CanvasSvg::CanvasSvg(std::ostream &stream): m_stream(stream) {
 }
 
 gfx::CanvasSvg::~CanvasSvg() {
+    while (!m_rotationStack.empty()) {
+        PopRotation();
+    }
     m_stream << "</svg>";
+}
+
+void gfx::CanvasSvg::PushRotation(const double angleDegrees, const Point& center) {
+    const bool rotated = std::abs(angleDegrees) > 1e-9;
+    m_rotationStack.push_back(rotated);
+
+    if (rotated) {
+        m_stream << std::format("  <g transform=\"rotate({} {} {})\">\n",
+                                angleDegrees, center.x, center.y);
+    }
+}
+
+void gfx::CanvasSvg::PopRotation() {
+    if (m_rotationStack.empty()) {
+        return;
+    }
+
+    const bool rotated = m_rotationStack.back();
+    m_rotationStack.pop_back();
+
+    if (rotated) {
+        m_stream << "  </g>\n";
+    }
 }
 
 void gfx::CanvasSvg::DrawEllipse(double cx, double cy, double rx, double ry) {

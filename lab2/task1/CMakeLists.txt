@@ -20,6 +20,10 @@ add_library(core STATIC
         Shape/model/ShapeFactory.cpp
         Shape/model/IShape/IShape.h
         Shape/model/IShape/IShape.cpp
+        Shape/model/Shape/Shape.h
+        Shape/model/Shape/Shape.cpp
+        Shape/model/GroupShape/GroupShape.h
+        Shape/model/GroupShape/GroupShape.cpp
         Shape/model/ShapeGeometry/IShapeGeometry.h
         Shape/model/ShapeGeometry/ShapeGeometries/Rectangle/Rectangle.h
         Shape/model/ShapeGeometry/ShapeGeometries/Rectangle/Rectangle.cpp
@@ -98,6 +102,8 @@ add_executable(task4_tests
         Tests/EditorControllerTest.cpp
         Tests/EditorLayoutTest.cpp
         Tests/FilePromptTest.cpp
+        Tests/GroupTests.cpp
+        Tests/RotationTests.cpp
         Tests/MultiSelectionTest.cpp
         Tests/ShapeListTest.cpp
         Tests/SnapTest.cpp

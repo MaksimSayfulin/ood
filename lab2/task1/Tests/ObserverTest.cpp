@@ -6,6 +6,7 @@
 #include "../Graphics/Canvas/CanvasSVG/CanvasSvg.h"
 #include "../Picture/model/Picture.h"
 
+#include "../Shape/model/Shape/Shape.h"
 #include "../Shape/model/ShapeGeometry/ShapeGeometries/Ellipse/Ellipse.h"
 #include "../Shape/model/ShapeGeometry/ShapeGeometries/Rectangle/Rectangle.h"
 
@@ -18,12 +19,14 @@ namespace {
         }
     };
 
-    shapes::IShape MakeCircleShape(const std::string& id = "1") {
-        return {id, gfx::Color("#F0F0F0"), std::make_unique<shapes::Ellipse>(gfx::Rect{10, 100, 200, 200})};
+    std::unique_ptr<shapes::IShape> MakeCircleShape(const std::string& id = "1") {
+        return std::make_unique<shapes::Shape>(
+            id, gfx::Color("#F0F0F0"), std::make_unique<shapes::Ellipse>(gfx::Rect{10, 100, 200, 200}));
     }
 
-    shapes::IShape MakeRectangleShape(const std::string& id = "2") {
-        return {id, gfx::Color("#F0F0F0"), std::make_unique<shapes::Rectangle>(gfx::Rect{100, 100, 100, 100})};
+    std::unique_ptr<shapes::IShape> MakeRectangleShape(const std::string& id = "2") {
+        return std::make_unique<shapes::Shape>(
+            id, gfx::Color("#F0F0F0"), std::make_unique<shapes::Rectangle>(gfx::Rect{100, 100, 100, 100}));
     }
 }
 
@@ -415,10 +418,10 @@ TEST_CASE("Обработчик события удаления фигуры в�
     shapes::Picture picture(canvas);
 
     int removeCount = 0;
-    shapes::IShape* removedShape = nullptr;
+    std::string removedId;
     boost::signals2::scoped_connection sub = picture.OnShapeRemoved().connect([&](const shapes::IShape& shape) {
         removeCount++;
-        removedShape = const_cast<shapes::IShape*>(&shape);
+        removedId = shape.GetId();
     });
 
     picture.AddShape(MakeCircleShape());
@@ -426,8 +429,7 @@ TEST_CASE("Обработчик события удаления фигуры в�
     REQUIRE(removeCount == 0);
     picture.DeleteShape("1");
     REQUIRE(removeCount == 1);
-    REQUIRE(removedShape != nullptr);
-    REQUIRE(removedShape->GetId() == "1");
+    REQUIRE(removedId == "1");
 }
 
 TEST_CASE("Обработчик события изменения цвета вызывается при изменении цвета") {
