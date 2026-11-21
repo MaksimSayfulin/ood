@@ -25,6 +25,8 @@ namespace editor::layout {
     inline constexpr double shapeListRowHeight = 30.0;
     inline constexpr double shapeListIconSize = 20.0;
     inline constexpr double shapeListPadding = 8.0;
+    inline constexpr double shapeListIndent = 16.0;
+    inline constexpr double shapeListArrowWidth = 12.0;
     inline constexpr double shapeListScrollbarWidth = 8.0;
 
     inline constexpr double desktopShare = 0.97;

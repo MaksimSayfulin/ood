@@ -4,6 +4,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -169,9 +170,12 @@ namespace editor {
         void Unexecute() override;
 
     private:
+        void CaptureColors(const shapes::IShape& shape);
+        void RestoreColors(shapes::IShape& shape);
+
         shapes::Picture& m_document;
         std::vector<std::string> m_ids;
-        std::vector<gfx::Color> m_oldColors;
+        std::unordered_map<std::string, gfx::Color> m_oldColors;
         gfx::Color m_newColor;
         bool m_executed = false;
     };

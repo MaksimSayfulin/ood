@@ -1,10 +1,7 @@
 #include "SfmlCanvas.h"
-
 #include "SfmlColor.h"
 
-#include <cctype>
 #include <cmath>
-#include <cstdint>
 #include <numbers>
 #include <string>
 #include <utility>
@@ -101,7 +98,7 @@ void gfx::SfmlCanvas::DrawText(const double left, const double top, const double
         return;
     }
 
-    sf::Text label(*m_font, std::move(text), static_cast<unsigned int>(fontSize));
+    sf::Text label(*m_font, text, static_cast<unsigned int>(fontSize));
     label.setFillColor(CurrentColor());
     label.setPosition({float(left), float(top - fontSize)});
 

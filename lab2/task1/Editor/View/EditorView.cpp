@@ -234,8 +234,8 @@ void editor::EditorView::DrawShapeList(sf::RenderTarget& target, const gfx::Size
         DrawLabel(target, "Слои", 14, {panel.x + layout::shapeListPadding, panel.y + 5}, textMuted);
     }
 
-    const auto& shapes = document.GetShapes();
-    const auto count = shapes.size();
+    const auto shapeRows = controller.GetShapeListRows();
+    const auto count = shapeRows.size();
     const auto& selected = controller.GetSelectedIds();
 
     for (std::size_t row = 0; row < count; ++row) {
@@ -244,21 +244,42 @@ void editor::EditorView::DrawShapeList(sf::RenderTarget& target, const gfx::Size
             continue;
         }
 
-        const auto& shape = *shapes[count - 1 - row];
-        const bool isSelected = std::find(selected.begin(), selected.end(), shape.GetId()) != selected.end();
+        const auto& entry = shapeRows[row];
+        const auto* shape = document.FindShapeById(entry.id);
+        if (shape == nullptr) {
+            continue;
+        }
+
+        const bool isSelected = std::find(selected.begin(), selected.end(), entry.id) != selected.end();
 
         if (isSelected) {
             FillRect(target, bounds, listSelectionBackground);
         }
 
-        const auto icon = gfx::Rect{bounds.x + layout::shapeListPadding,
+        const double contentX = bounds.x + layout::shapeListPadding
+            + static_cast<double>(entry.depth) * layout::shapeListIndent;
+
+        if (entry.group) {
+            sf::ConvexShape arrow;
+            arrow.setPointCount(3);
+            arrow.setPoint(0, {0.f, 0.f});
+            arrow.setPoint(1, {8.f, 0.f});
+            arrow.setPoint(2, {4.f, 5.f});
+            arrow.setPosition({static_cast<float>(contentX),
+                               static_cast<float>(bounds.y
+                                   + (layout::shapeListRowHeight - 5.0) / 2)});
+            arrow.setFillColor(textMuted);
+            target.draw(arrow);
+        }
+
+        const auto icon = gfx::Rect{contentX + layout::shapeListArrowWidth,
                                     bounds.y + (layout::shapeListRowHeight - layout::shapeListIconSize) / 2,
                                     layout::shapeListIconSize,
                                     layout::shapeListIconSize};
-        DrawShapeIcon(target, icon, shape.GetShapeName(), shape.GetColor());
+        DrawShapeIcon(target, icon, shape->GetShapeName(), shape->GetColor());
 
         if (m_font != nullptr) {
-            DrawLabel(target, shape.GetId(), 13,
+            DrawLabel(target, entry.id, 13,
                       {icon.x + layout::shapeListIconSize + 6, bounds.y + 8}, textColor);
         }
     }

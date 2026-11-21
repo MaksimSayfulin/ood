@@ -346,7 +346,7 @@ std::optional<std::size_t> editor::EditorWindow::HitTestShapeListRow(
     }
 
     const auto row = static_cast<std::size_t>(offset / layout::shapeListRowHeight);
-    return row < controller.GetShapesCount() ? std::optional<std::size_t>{row} : std::nullopt;
+    return row < controller.GetShapeListRowCount() ? std::optional<std::size_t>{row} : std::nullopt;
 }
 
 std::optional<editor::FilePromptView> editor::EditorWindow::GetPromptForView() const {

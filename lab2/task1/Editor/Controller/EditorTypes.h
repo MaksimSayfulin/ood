@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <string>
 #include <string_view>
 
@@ -46,6 +47,13 @@ namespace editor {
     struct FilePromptView {
         std::string title;
         std::u32string path;
+    };
+
+    struct ShapeListRow {
+        std::string id;
+        std::string parentId;
+        std::size_t depth = 0;
+        bool group = false;
     };
 
     inline constexpr double minShapeSize = 12.0;

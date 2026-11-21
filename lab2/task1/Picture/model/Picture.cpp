@@ -24,6 +24,28 @@ namespace {
 
         return &shape;
     }
+
+    shapes::GroupShape* FindParentGroupIn(shapes::IShape& shape, const std::string& id) {
+        auto* group = shape.AsGroup();
+        if (group == nullptr) {
+            return nullptr;
+        }
+
+        for (const auto& child : group->GetChildren()) {
+            if (child->GetId() == id) {
+                return group;
+            }
+        }
+
+        for (const auto& child : group->GetChildren()) {
+            if (auto* parent = FindParentGroupIn(*child, id); parent != nullptr) {
+                return parent;
+            }
+        }
+
+        return nullptr;
+    }
+
 }
 
 shapes::Picture::Picture(gfx::ICanvas& canvas) : m_canvas(canvas) {
@@ -137,7 +159,16 @@ void shapes::Picture::ReplaceWith(std::vector<std::unique_ptr<IShape>> shapes) {
 
 void shapes::Picture::MoveShapeToIndex(const std::string& id, const size_t index) {
     const auto current = FindShapeIndex(id);
-    if (current == m_shapes.size() || m_shapes.size() < 2) {
+    if (current == m_shapes.size()) {
+        if (auto* parent = FindParentGroup(id); parent != nullptr) {
+            if (parent->MoveChildToIndex(id, index)) {
+                m_orderChangedEvent();
+            }
+        }
+        return;
+    }
+
+    if (m_shapes.size() < 2) {
         return;
     }
 
@@ -266,6 +297,24 @@ const shapes::IShape* shapes::Picture::FindTopLevelOwner(const std::string& id) 
         }
         if (const auto* group = shape->AsGroup(); group != nullptr && group->FindChild(id) != nullptr) {
             return shape.get();
+        }
+    }
+    return nullptr;
+}
+
+shapes::GroupShape* shapes::Picture::FindParentGroup(const std::string& id) {
+    for (const auto& shape : m_shapes) {
+        if (auto* parent = FindParentGroupIn(*shape, id); parent != nullptr) {
+            return parent;
+        }
+    }
+    return nullptr;
+}
+
+const shapes::GroupShape* shapes::Picture::FindParentGroup(const std::string& id) const {
+    for (const auto& shape : m_shapes) {
+        if (const auto* parent = FindParentGroupIn(*shape, id); parent != nullptr) {
+            return parent;
         }
     }
     return nullptr;

@@ -55,6 +55,8 @@ namespace shapes {
         [[nodiscard]] IShape* FindDeepestShapeAt(double x, double y);
         [[nodiscard]] IShape* FindTopLevelOwner(const std::string& id);
         [[nodiscard]] const IShape* FindTopLevelOwner(const std::string& id) const;
+        [[nodiscard]] GroupShape* FindParentGroup(const std::string& id);
+        [[nodiscard]] const GroupShape* FindParentGroup(const std::string& id) const;
 
         boost::signals2::signal<void(const IShape&)>& OnShapeAdded();
         boost::signals2::signal<void(const IShape&)>& OnShapeRemoved();
