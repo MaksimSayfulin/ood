@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <ranges>
 #include <utility>
 
 #include "../../Picture/model/DocumentSerializer.h"
@@ -26,6 +27,47 @@ namespace {
             angle += twoPi;
         }
         return angle;
+    }
+
+    void AppendShapeListRows(const shapes::IShape& shape, const std::string& parentId,
+                             const std::size_t depth, std::vector<editor::ShapeListRow>& rows) {
+        rows.push_back({shape.GetId(), parentId, depth, shape.AsGroup() != nullptr});
+
+        const auto* group = shape.AsGroup();
+        if (group == nullptr) {
+            return;
+        }
+
+        const auto& children = group->GetChildren();
+        for (auto it = children.rbegin(); it != children.rend(); ++it) {
+            AppendShapeListRows(**it, group->GetId(), depth + 1, rows);
+        }
+    }
+
+    struct ShapeLocation {
+        shapes::GroupShape* parent = nullptr;
+        std::size_t index = 0;
+        bool found = false;
+    };
+
+    ShapeLocation LocateShape(shapes::Picture& document, const std::string& id) {
+        const auto topLevelIndex = document.GetShapeIndex(id);
+        if (topLevelIndex < document.GetShapesCount()) {
+            return {nullptr, topLevelIndex, true};
+        }
+
+        auto* parent = document.FindParentGroup(id);
+        if (parent == nullptr) {
+            return {};
+        }
+
+        for (std::size_t i = 0; i < parent->GetChildCount(); ++i) {
+            if (parent->GetChildren()[i]->GetId() == id) {
+                return {parent, i, true};
+            }
+        }
+
+        return {};
     }
 }
 
@@ -272,18 +314,28 @@ void editor::EditorController::OnListRowMoved(const std::optional<std::size_t> r
         return;
     }
 
-    const auto count = m_document.GetShapesCount();
-    if (count == 0) {
+    const auto rows = GetShapeListRows();
+    if (*row >= rows.size()) {
         return;
     }
 
-    const auto target = count - 1 - *row;
-    const auto fromIndex = m_document.GetShapeIndex(*m_listDraggedId);
-    if (fromIndex == target) {
+    const auto& target = rows[*row];
+    if (target.id == *m_listDraggedId) {
         return;
     }
 
-    auto command = std::make_unique<ReorderShapesCommand>(m_document, *m_listDraggedId, fromIndex, target);
+    const auto source = LocateShape(m_document, *m_listDraggedId);
+    const auto destination = LocateShape(m_document, target.id);
+    if (!source.found || !destination.found || source.parent != destination.parent) {
+        return;
+    }
+
+    if (source.index == destination.index) {
+        return;
+    }
+
+    auto command = std::make_unique<ReorderShapesCommand>(m_document, *m_listDraggedId,
+                                                          source.index, destination.index);
     try {
         command->Execute();
         m_history.Execute(std::move(command));
@@ -346,11 +398,26 @@ bool editor::EditorController::IsRotationHovered() const {
 }
 
 double editor::EditorController::GetListScroll() const {
-    return m_listScroll;
+    return std::clamp(m_listScroll, 0.0, GetListMaxScroll());
 }
 
 std::size_t editor::EditorController::GetShapesCount() const {
     return m_document.GetShapesCount();
+}
+
+std::vector<editor::ShapeListRow> editor::EditorController::GetShapeListRows() const {
+    std::vector<ShapeListRow> rows;
+
+    const auto& shapes = m_document.GetShapes();
+    for (const auto & shape : std::views::reverse(shapes)) {
+        AppendShapeListRows(*shape, "", 0, rows);
+    }
+
+    return rows;
+}
+
+std::size_t editor::EditorController::GetShapeListRowCount() const {
+    return GetShapeListRows().size();
 }
 
 const std::filesystem::path &editor::EditorController::GetFilePath() const {
@@ -1059,17 +1126,17 @@ gfx::Rect editor::EditorController::ConstrainToCanvas(gfx::Rect bounds) const {
 }
 
 std::optional<std::string> editor::EditorController::ShapeIdAtRow(const std::size_t row) const {
-    const auto count = m_document.GetShapesCount();
-    if (row >= count) {
+    const auto rows = GetShapeListRows();
+    if (row >= rows.size()) {
         return std::nullopt;
     }
 
-    return m_document.GetShapes()[count - 1 - row]->GetId();
+    return rows[row].id;
 }
 
 double editor::EditorController::GetListMaxScroll() const {
     const double visible = std::max(0.0, m_canvasSize.height - layout::shapeListHeaderHeight);
-    const double content = static_cast<double>(m_document.GetShapesCount()) * layout::shapeListRowHeight;
+    const double content = static_cast<double>(GetShapeListRowCount()) * layout::shapeListRowHeight;
 
     return std::max(0.0, content - visible);
 }

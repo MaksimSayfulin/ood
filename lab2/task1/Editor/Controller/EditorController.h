@@ -45,6 +45,8 @@ namespace editor {
         [[nodiscard]] bool IsRotationHovered() const;
         [[nodiscard]] double GetListScroll() const;
         [[nodiscard]] std::size_t GetShapesCount() const;
+        [[nodiscard]] std::vector<ShapeListRow> GetShapeListRows() const;
+        [[nodiscard]] std::size_t GetShapeListRowCount() const;
 
         [[nodiscard]] const std::vector<GuideLine>& GetActiveGuides() const;
 

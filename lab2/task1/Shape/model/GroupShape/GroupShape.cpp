@@ -198,6 +198,30 @@ void shapes::GroupShape::InsertChild(const std::size_t index, std::unique_ptr<IS
     m_children.insert(m_children.begin() + static_cast<std::ptrdiff_t>(position), std::move(child));
 }
 
+bool shapes::GroupShape::MoveChildToIndex(const std::string& id, const std::size_t index) {
+    if (m_children.size() < 2) {
+        return false;
+    }
+
+    const auto it = std::ranges::find_if(m_children, [&id](const std::unique_ptr<IShape>& child) {
+        return child->GetId() == id;
+    });
+    if (it == m_children.end()) {
+        return false;
+    }
+
+    const auto current = static_cast<std::size_t>(it - m_children.begin());
+    const auto target = std::min(index, m_children.size() - 1);
+    if (current == target) {
+        return false;
+    }
+
+    auto child = std::move(*it);
+    m_children.erase(it);
+    m_children.insert(m_children.begin() + static_cast<std::ptrdiff_t>(target), std::move(child));
+    return true;
+}
+
 std::unique_ptr<shapes::IShape> shapes::GroupShape::TakeChild(const std::string& id) {
     const auto it = std::ranges::find_if(m_children, [&id](const std::unique_ptr<IShape>& child) {
         return child->GetId() == id;

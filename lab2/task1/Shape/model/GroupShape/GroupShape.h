@@ -37,6 +37,7 @@ namespace shapes {
 
         void AddChild(std::unique_ptr<IShape> child);
         void InsertChild(std::size_t index, std::unique_ptr<IShape> child);
+        [[nodiscard]] bool MoveChildToIndex(const std::string& id, std::size_t index);
         [[nodiscard]] std::unique_ptr<IShape> TakeChild(const std::string& id);
         [[nodiscard]] std::vector<std::unique_ptr<IShape>> TakeChildren();
 

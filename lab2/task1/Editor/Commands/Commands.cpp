@@ -421,16 +421,43 @@ editor::ChangeColorCommand::ChangeColorCommand(shapes::Picture& document, std::v
     , m_ids(std::move(ids))
     , m_newColor(std::move(newColor)) {}
 
+void editor::ChangeColorCommand::CaptureColors(const shapes::IShape& shape) {
+    m_oldColors.try_emplace(shape.GetId(), shape.GetColor());
+
+    if (const auto* group = shape.AsGroup(); group != nullptr) {
+        for (const auto& child : group->GetChildren()) {
+            CaptureColors(*child);
+        }
+    }
+}
+
+void editor::ChangeColorCommand::RestoreColors(shapes::IShape& shape) {
+    const auto it = m_oldColors.find(shape.GetId());
+    if (it != m_oldColors.end()) {
+        m_document.ChangeColor(shape.GetId(), it->second);
+    }
+
+    if (auto* group = shape.AsGroup(); group != nullptr) {
+        for (const auto& child : group->GetChildren()) {
+            RestoreColors(*child);
+        }
+    }
+}
+
 void editor::ChangeColorCommand::Execute() {
     if (m_executed) {
         return;
     }
 
     m_oldColors.clear();
-    m_oldColors.reserve(m_ids.size());
 
     for (const auto& id : m_ids) {
-        m_oldColors.push_back(m_document.GetShape(id).GetColor());
+        if (const auto* shape = m_document.FindShapeById(id); shape != nullptr) {
+            CaptureColors(*shape);
+        }
+    }
+
+    for (const auto& id : m_ids) {
         m_document.ChangeColor(id, m_newColor);
     }
 
@@ -442,8 +469,8 @@ void editor::ChangeColorCommand::Unexecute() {
         return;
     }
 
-    for (std::size_t i = 0; i < m_ids.size(); ++i) {
-        m_document.ChangeColor(m_ids[i], m_oldColors[i]);
+    for (auto& shape : m_document.GetShapes()) {
+        RestoreColors(*shape);
     }
 
     m_executed = false;
