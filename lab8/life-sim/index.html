@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ECS Симулятор искусственной жизни</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div class="app">
+      <main class="viewport" id="viewport">
+        <canvas id="sim-canvas"></canvas>
+
+        <div class="hud">
+          <span>Масштаб: <strong id="zoom-val">1.00x</strong></span>
+          <button id="btn-reset-camera" class="secondary">Сброс вида</button>
+        </div>
+      </main>
+
+      <aside class="sidebar">
+        <header class="row">
+          <strong>ECS Life Simulator</strong>
+          <span class="time">t = <span id="stat-time">0.0</span> с</span>
+        </header>
+
+        <section class="card">
+          <h3>Статистика</h3>
+          <div class="stats-grid">
+            <div class="stat">
+              <span><i class="dot white"></i>Всего</span>
+              <strong id="stat-total">0</strong>
+            </div>
+            <div class="stat">
+              <span><i class="dot cyan"></i>Подвижные</span>
+              <strong id="stat-mobile">0</strong>
+            </div>
+            <div class="stat">
+              <span><i class="dot green"></i>Фотосинтез</span>
+              <strong id="stat-photo">0</strong>
+            </div>
+            <div class="stat">
+              <span><i class="dot yellow"></i>Растит. рацион</span>
+              <strong id="stat-plant-eat">0</strong>
+            </div>
+            <div class="stat full">
+              <span><i class="dot red"></i>Хищный рацион</span>
+              <strong id="stat-animal-eat">0</strong>
+            </div>
+          </div>
+          <div class="legend">▲ Растение ■ Животное — движение</div>
+        </section>
+
+        <section class="card">
+          <h3>Управление</h3>
+          <div class="btn-grid">
+            <button id="btn-toggle">Пауза</button>
+            <button id="btn-step" class="secondary">Шаг +dt</button>
+          </div>
+          <div class="row">
+            <span>Скорость</span>
+            <strong id="speed-val">1x</strong>
+          </div>
+          <input id="speed-range" type="range" min="0.25" max="5" step="0.25" value="1" />
+        </section>
+
+        <section class="card">
+          <h3>Добавить кликом</h3>
+          <select id="spawn-template">
+            <option value="plant">▲ Растение</option>
+            <option value="herbivore">■ Травоядное</option>
+            <option value="predator">■ Хищник</option>
+          </select>
+        </section>
+
+        <section class="card">
+          <h3>Отладка</h3>
+          <label class="check">
+            <input id="dbg-grid" type="checkbox" />
+            <i class="dot gray"></i> Сетка индекса
+          </label>
+          <label class="check">
+            <input id="dbg-food-detect" type="checkbox" />
+            <i class="dot yellow"></i> Обнаружение пищи
+          </label>
+          <label class="check">
+            <input id="dbg-eat" type="checkbox" />
+            <i class="dot orange"></i> Радиус питания
+          </label>
+          <label class="check">
+            <input id="dbg-flee" type="checkbox" />
+            <i class="dot cyan"></i> Обнаружение опасности
+          </label>
+        </section>
+
+        <section class="card">
+          <h3>Перезапуск мира</h3>
+          <label class="row">Растения <input id="init-plants" type="number" value="40" min="0" /></label>
+          <label class="row">Травоядные <input id="init-herbivores" type="number" value="15" min="0" /></label>
+          <label class="row">Хищники <input id="init-predators" type="number" value="5" min="0" /></label>
+          <button id="btn-restart" class="secondary">Перезапустить</button>
+        </section>
+      </aside>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
