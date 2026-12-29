@@ -1,0 +1,13 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "life-sim": {
+      "type": "local",
+      "command": [
+        "/home/maksim/ood/lab8/life-sim/node_modules/.bin/tsx",
+        "/home/maksim/ood/lab8/life-sim/src/mcp/Server.ts"
+      ],
+      "enabled": true
+    }
+  }
+}

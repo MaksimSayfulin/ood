@@ -11,6 +11,7 @@ import { BehaviorSystem } from './systems/BehaviorSystem'
 import { MovementSystem } from './systems/MovementSystem'
 import { FeedingSystem } from './systems/FeedingSystem'
 import { ReproductionSystem } from './systems/ReproductionSystem'
+import { SystemRegistry } from './SystemRegistry'
 
 interface SimulationStats {
   time: number
@@ -35,6 +36,7 @@ class Simulation {
   readonly width: number
   readonly height: number
   readonly fixedDt: number
+  readonly systems = new SystemRegistry()
   mutationProbability: number
   time = 0
 
@@ -59,6 +61,49 @@ class Simulation {
       options?.cellSize ?? SIM_CONFIG.cellSize,
     )
     this.rng = new Rng(options?.seed ?? 42)
+
+    this.RegisterDefaultSystems()
+  }
+
+  private RegisterDefaultSystems(): void {
+    this.systems.Register('PhotosynthesisSystem', 10, (ctx) => {
+      PhotosynthesisSystem(ctx.world, ctx.dt)
+    })
+
+    this.systems.Register('MetabolismSystem', 20, (ctx) => {
+      MetabolismSystem(ctx.world, ctx.dt)
+    })
+
+    this.systems.Register('BehaviorSystem', 30, (ctx) => {
+      BehaviorSystem(ctx.world, ctx.grid, ctx.rng, ctx.dt)
+    })
+
+    this.systems.Register('MovementSystem', 40, (ctx) => {
+      MovementSystem(ctx.world, ctx.width, ctx.height, ctx.dt)
+      ctx.grid.Rebuild(ctx.world)
+    })
+
+    this.systems.Register('FeedingSystem', 50, (ctx) => {
+      FeedingSystem(ctx.world, ctx.grid, ctx.dt)
+    })
+
+    this.systems.Register('DeathSystem', 60, (ctx) => {
+      DeathSystem(ctx.world)
+      ctx.world.Flush()
+    })
+
+    this.systems.Register('ReproductionSystem', 70, (ctx) => {
+      ReproductionSystem(
+        ctx.world,
+        ctx.grid,
+        ctx.rng,
+        ctx.width,
+        ctx.height,
+        this.mutationProbability,
+        ctx.dt,
+      )
+      ctx.world.Flush()
+    })
   }
 
   Reset(counts: InitialCounts, seed?: number): void {
@@ -84,21 +129,17 @@ class Simulation {
   Step(dt: number = this.fixedDt): void {
     this.grid.Rebuild(this.world)
 
-    PhotosynthesisSystem(this.world, dt)
-    MetabolismSystem(this.world, dt)
+    this.systems.RunAll({
+      world: this.world,
+      grid: this.grid,
+      rng: this.rng,
+      width: this.width,
+      height: this.height,
+      dt,
+    })
 
-    BehaviorSystem(this.world, this.grid, this.rng, dt)
-    MovementSystem(this.world, this.width, this.height, dt)
-
-    this.grid.Rebuild(this.world)
-    FeedingSystem(this.world, this.grid, dt)
-
-    DeathSystem(this.world)
+    // Финальный Flush на случай, если динамическая система с order > 70 удалила сущности
     this.world.Flush()
-
-    ReproductionSystem(this.world, this.grid, this.rng, this.width, this.height, this.mutationProbability, dt)
-    this.world.Flush()
-
     this.time += dt
   }
 
@@ -124,10 +165,10 @@ class Simulation {
 }
 
 export {
-    Simulation,
+  Simulation,
 }
 
 export type {
-    InitialCounts,
-    SimulationStats,
+  InitialCounts,
+  SimulationStats,
 }

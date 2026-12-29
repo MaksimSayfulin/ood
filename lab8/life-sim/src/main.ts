@@ -2,6 +2,7 @@ import '../src/styles.css'
 import { Simulation } from './simulation/Simulation'
 import { SpawnByTemplate, type TemplateName } from './simulation/Templates'
 import { CanvasRenderer, type DebugRenderOptions } from './ui/CanvasRenderer'
+import { McpBridgeClient } from './mcp/McpBridgeClient'
 
 const viewport = document.getElementById('viewport') as HTMLElement
 const canvas = document.getElementById('sim-canvas') as HTMLCanvasElement
@@ -88,6 +89,10 @@ resizeObserver.observe(viewport)
 sim.Reset(ReadInitialCounts())
 RenderFrame()
 UpdateStatsUI()
+new McpBridgeClient(sim, () => {
+  RenderFrame()
+  UpdateStatsUI()
+})
 
 btnToggle.addEventListener('click', () => {
   isRunning = !isRunning
